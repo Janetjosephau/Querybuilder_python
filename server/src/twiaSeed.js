@@ -4,6 +4,14 @@
  */
 
 function generateTwiaBillingData() {
+  const now = new Date();
+  const fmtDate = (offsetDays) => {
+    const d = new Date(now.getTime() + offsetDays * 86400000);
+    return d.toISOString().split('T')[0];
+  };
+  const threeDaysAgoStr = fmtDate(-3);
+  const tomorrowStr = fmtDate(1);
+
   const accounts = [
     {
       id: 1,
@@ -157,7 +165,7 @@ function generateTwiaBillingData() {
       amountdue: 0.00,
       netamountpaid: 14500.00,
       outstandingamount: 0.00,
-      status: 'Paid',
+      status: 1,
       paymentduedate: '2025-02-15',
       currency: 'USD',
       description: 'Annual Windstorm & Hail Commercial Policy Term 2025'
@@ -171,7 +179,8 @@ function generateTwiaBillingData() {
       amountdue: 7250.00,
       netamountpaid: 0.00,
       outstandingamount: 7250.00,
-      status: 'Billed',
+      status: 1,
+      eventdate: tomorrowStr,
       paymentduedate: '2025-08-15',
       currency: 'USD',
       description: 'Commercial Term Installment #2'
@@ -185,7 +194,7 @@ function generateTwiaBillingData() {
       amountdue: 0.00,
       netamountpaid: 18200.00,
       outstandingamount: 0.00,
-      status: 'Paid',
+      status: 1,
       paymentduedate: '2025-03-10',
       currency: 'USD',
       description: 'Marine Facility Windstorm Coverage Term Premium'
@@ -199,7 +208,7 @@ function generateTwiaBillingData() {
       amountdue: 0.00,
       netamountpaid: 2450.00,
       outstandingamount: 0.00,
-      status: 'Paid',
+      status: 1,
       paymentduedate: '2025-04-01',
       currency: 'USD',
       description: 'Residential Dwelling Windstorm Term 2025-2026'
@@ -213,8 +222,8 @@ function generateTwiaBillingData() {
       amountdue: 9800.00,
       netamountpaid: 0.00,
       outstandingamount: 9800.00,
-      status: 'PastDue',
-      paymentduedate: '2025-04-12',
+      status: 3,
+      paymentduedate: threeDaysAgoStr,
       currency: 'USD',
       description: 'Logistics Facility Semi-Annual Premium Installment'
     },
@@ -227,7 +236,7 @@ function generateTwiaBillingData() {
       amountdue: 0.00,
       netamountpaid: 22400.00,
       outstandingamount: 0.00,
-      status: 'Paid',
+      status: 1,
       paymentduedate: '2025-05-05',
       currency: 'USD',
       description: 'Resort Hotel Complex Windstorm Term Premium'
@@ -241,7 +250,7 @@ function generateTwiaBillingData() {
       amountdue: 0.00,
       netamountpaid: 3100.00,
       outstandingamount: 0.00,
-      status: 'Paid',
+      status: 1,
       paymentduedate: '2025-05-18',
       currency: 'USD',
       description: 'Residential Windstorm & Hail Annual Policy'
@@ -255,8 +264,9 @@ function generateTwiaBillingData() {
       amountdue: 16800.00,
       netamountpaid: 0.00,
       outstandingamount: 16800.00,
-      status: 'PastDue',
-      paymentduedate: '2025-06-02',
+      status: 3,
+      eventdate: tomorrowStr,
+      paymentduedate: tomorrowStr,
       currency: 'USD',
       description: 'Cold Storage Facility Delinquent Installment'
     },
@@ -269,7 +279,7 @@ function generateTwiaBillingData() {
       amountdue: 2800.00,
       netamountpaid: 0.00,
       outstandingamount: 2800.00,
-      status: 'Billed',
+      status: 1,
       paymentduedate: '2025-06-20',
       currency: 'USD',
       description: 'Personal Lines Cottage Renewal Billing'
@@ -283,7 +293,7 @@ function generateTwiaBillingData() {
       amountdue: 0.00,
       netamountpaid: 12600.00,
       outstandingamount: 0.00,
-      status: 'Paid',
+      status: 4,
       paymentduedate: '2025-07-01',
       currency: 'USD',
       description: 'Seafood Processing Plant First Half Installment'
@@ -685,6 +695,7 @@ function generateTwiaBillingData() {
       paymentmethod: 1,
       refnumberinternal: 'REF-TX-8821',
       refnumberoverride: null,
+      accountnumber: 'BC-TWIA-800101',
       sourcesystem: 1,
       createtime: '2026-09-01 10:14:00',
       updatetime: '2026-09-01 10:14:00'
@@ -703,6 +714,7 @@ function generateTwiaBillingData() {
       paymentmethod: 1,
       refnumberinternal: 'REF-TX-8822',
       refnumberoverride: null,
+      accountnumber: 'BC-TWIA-800102',
       sourcesystem: 1,
       createtime: '2026-09-05 11:30:00',
       updatetime: '2026-09-05 11:30:00'
@@ -721,6 +733,7 @@ function generateTwiaBillingData() {
       paymentmethod: 1,
       refnumberinternal: 'REF-TX-8823',
       refnumberoverride: null,
+      accountnumber: 'BC-TWIA-800103',
       sourcesystem: 1,
       createtime: '2026-09-12 14:00:00',
       updatetime: '2026-09-12 14:00:00'
@@ -739,10 +752,54 @@ function generateTwiaBillingData() {
       paymentmethod: 1,
       refnumberinternal: 'REF-TX-8824',
       refnumberoverride: null,
+      accountnumber: 'BC-TWIA-800104',
       sourcesystem: 1,
       createtime: '2026-09-20 16:45:00',
       updatetime: '2026-09-20 16:45:00'
+    },
+    {
+      id: 5,
+      publicid: 'bcx:lbx:105',
+      externalpaymentreference: 'LBX-REM-90015',
+      controlcode: 'CTRL-BOA-805',
+      sequencenumber: 'SEQ-005',
+      boacoupontype: 'Scanline Remittance',
+      boarmr: true,
+      amountpaid: 7400.00,
+      amountdue: 7400.00,
+      moneyreceived: 5,
+      paymentmethod: 1,
+      acipaymentmethod: 1,
+      refnumberinternal: 'REF-TX-8825',
+      refnumberoverride: null,
+      accountnumber: 'BC-TWIA-800101',
+      sourcesystem: 10003,
+      policyoffernumberinternal: 'POL-OFFER-2026-901',
+      payeremailaddress: 'treasury@galvestonresort.com',
+      initiationdate: '2026-10-07 09:00:00',
+      acifeeamount: 2.50,
+      createtime: '2026-10-07 10:30:00',
+      updatetime: '2026-10-07 10:30:00'
     }
+  ];
+
+  const aciPaymentMethods = [
+    { id: 1, name: 'ACH Checking', typecode: 'ach_checking', description: 'Checking Account Direct Debit', retired: false },
+    { id: 2, name: 'ACH Savings', typecode: 'ach_savings', description: 'Savings Account Direct Debit', retired: false },
+    { id: 3, name: 'Credit Card Visa', typecode: 'cc_visa', description: 'Visa Credit Card', retired: false }
+  ];
+
+  const paymentMethods = [
+    { id: 1, name: 'ACH', typecode: 'ach', description: 'ACH Bank Account Direct Draft', retired: false },
+    { id: 2, name: 'CreditCard', typecode: 'creditcard', description: 'Commercial Credit Card', retired: false },
+    { id: 3, name: 'DebitCard', typecode: 'debitcard', description: 'Debit Card Electronic Account', retired: false }
+  ];
+
+  const paymentSources = [
+    { id: 1, name: 'Bank of America Lockbox', typecode: 'boa_lockbox', description: 'Bank of America Lockbox Feed', retired: false },
+    { id: 2, name: 'ACI Electronic Portal', typecode: 'aci_portal', description: 'ACI Online Portal', retired: false },
+    { id: 3, name: 'JPMorgan Chase Scanner', typecode: 'chase_scanner', description: 'JPMorgan Chase Scanner', retired: false },
+    { id: 10003, name: 'ACI Speedpay Gateway', typecode: 'aci_speedpay', description: 'ACI Speedpay Direct Gateway', retired: false }
   ];
 
   // Populate cross-compatible aliases so standard SQL and Guidewire queries both succeed
@@ -825,9 +882,121 @@ function generateTwiaBillingData() {
     }
   ];
 
+  const paymentRequestStatuses = [
+    { id: 10001, name: 'Requested', typecode: 'requested', description: 'Payment request submitted to payment gateway', retired: false },
+    { id: 10002, name: 'Drafted', typecode: 'drafted', description: 'Payment drafted from policyholder account', retired: false },
+    { id: 10003, name: 'Canceled', typecode: 'canceled', description: 'Payment request canceled prior to execution', retired: false },
+    { id: 10004, name: 'Closed', typecode: 'closed', description: 'Payment request settled and closed', retired: false },
+    { id: 10005, name: 'Created', typecode: 'created', description: 'Payment request record created in BillingCenter', retired: false },
+    { id: 10006, name: 'Fixed', typecode: 'fixed', description: 'Payment request adjusted and fixed', retired: false }
+  ];
+
+  const paymentRequests = [
+    {
+      id: 1,
+      publicid: 'bc:pr:5001',
+      accountid: 1,
+      invoiceid: 2,
+      status: 10001,
+      amount: 7250.00,
+      createtime: '2026-10-06 08:30:00',
+      requestdate: '2026-10-06 09:00:00',
+      draftdate: '2026-10-08 09:00:00',
+      duedate: '2026-10-09 09:00:00',
+      statusdate: '2026-10-06 09:00:00'
+    },
+    {
+      id: 2,
+      publicid: 'bc:pr:5002',
+      accountid: 2,
+      invoiceid: 3,
+      status: 10002,
+      amount: 1820.00,
+      createtime: '2026-10-04 09:45:00',
+      requestdate: '2026-10-04 10:15:00',
+      draftdate: '2026-10-06 10:15:00',
+      duedate: '2026-10-07 10:15:00',
+      statusdate: '2026-10-06 10:15:00'
+    },
+    {
+      id: 3,
+      publicid: 'bc:pr:5003',
+      accountid: 4,
+      invoiceid: 5,
+      status: 10003,
+      amount: 9800.00,
+      createtime: '2026-10-01 13:15:00',
+      requestdate: '2026-10-01 14:00:00',
+      draftdate: '2026-10-03 14:00:00',
+      duedate: '2026-10-04 14:00:00',
+      statusdate: '2026-10-02 11:30:00'
+    },
+    {
+      id: 4,
+      publicid: 'bc:pr:5004',
+      accountid: 3,
+      invoiceid: 4,
+      status: 10004,
+      amount: 2450.00,
+      createtime: '2026-09-25 10:30:00',
+      requestdate: '2026-09-25 11:00:00',
+      draftdate: '2026-09-27 11:00:00',
+      duedate: '2026-09-28 11:00:00',
+      statusdate: '2026-09-28 16:00:00'
+    },
+    {
+      id: 5,
+      publicid: 'bc:pr:5005',
+      accountid: 5,
+      invoiceid: 6,
+      status: 10005,
+      amount: 3100.00,
+      createtime: '2026-10-08 15:00:00',
+      requestdate: '2026-10-08 15:30:00',
+      draftdate: '2026-10-10 15:30:00',
+      duedate: '2026-10-11 15:30:00',
+      statusdate: '2026-10-08 15:30:00'
+    },
+    {
+      id: 6,
+      publicid: 'bc:pr:5006',
+      accountid: 1,
+      invoiceid: 1,
+      status: 10006,
+      amount: 5400.00,
+      createtime: '2026-09-15 09:30:00',
+      requestdate: '2026-09-16 10:00:00',
+      draftdate: '2026-09-18 10:00:00',
+      duedate: '2026-09-20 10:00:00',
+      statusdate: '2026-09-16 10:00:00'
+    }
+  ];
+
+  const invoiceStatuses = [
+    { id: 1, typecode: 'billed', name: 'Billed', description: 'Billed', priority: 1, retired: 0 },
+    { id: 2, typecode: 'carriedforward', name: 'Carried Forward', description: 'Carried Forward', priority: 2, retired: 0 },
+    { id: 3, typecode: 'due', name: 'Due', description: 'Due', priority: 3, retired: 0 },
+    { id: 4, typecode: 'planned', name: 'Planned', description: 'Planned', priority: 4, retired: 0 },
+    { id: 5, typecode: 'writtenoff', name: 'Written Off', description: 'Written Off', priority: 5, retired: 0 }
+  ];
+
+  const policies = policyPeriods.map((pp, idx) => {
+    const pid = pp.id || (idx + 1);
+    pp.policyid = pid;
+    return {
+      id: pid,
+      publicid: `bc:pol:${1000 + pid}`,
+      accountid: pp.accountid || (idx + 1),
+      beanversion: 1,
+      retired: 0
+    };
+  });
+
   return {
     bc_account: accounts,
     bc_invoice: invoices,
+    bctl_invoicestatus: invoiceStatuses,
+    bc_policy: policies,
     bc_contact: contacts,
     bc_paymentinstrument: paymentInstruments,
     bc_basemoneyreceived: moneyReceived,
@@ -837,7 +1006,12 @@ function generateTwiaBillingData() {
     bcx_lockboxlineitem_ext: lockboxLineItems,
     bc_lockboxlineitem_ext: lockboxLineItems,
     bc_history: histories,
-    bctl_historyeventtype: historyEventTypes
+    bctl_historyeventtype: historyEventTypes,
+    bctl_paymentrequeststatus: paymentRequestStatuses,
+    bc_paymentrequest: paymentRequests,
+    bctl_paymentsource_ext: paymentSources,
+    bctl_acipaymentmethod_sp: aciPaymentMethods,
+    bctl_paymentmethod: paymentMethods
   };
 }
 

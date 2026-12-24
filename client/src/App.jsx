@@ -25,6 +25,7 @@ export default function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [npiMaskedTotal, setNpiMaskedTotal] = useState(0);
   const [selectedSuite, setSelectedSuite] = useState(null); // 'pc' | 'bc' | 'cc'
+  const [learningStats, setLearningStats] = useState(null);
 
   // Initial load
   useEffect(() => {
@@ -38,6 +39,7 @@ export default function App() {
       const health = await healthRes.json();
       setDbMode(health.dbMode || 'demo');
       if (health.activeModel) setActiveModel(health.activeModel);
+      if (health.learningAgent) setLearningStats(health.learningAgent);
 
       // 2. Models
       const modelsRes = await fetch('/api/models');
@@ -93,7 +95,17 @@ export default function App() {
         body: JSON.stringify({ prompt: promptText, suite: selectedSuite })
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      if (!rawText || !rawText.trim()) {
+        throw new Error('Backend server (port 5000) returned an empty response. Please ensure start-studio-py.bat is running.');
+      }
+
+      let data;
+      try {
+        data = JSON.parse(rawText);
+      } catch (parseErr) {
+        throw new Error(`Backend server error (HTTP ${res.status}): Unable to reach Python FastAPI backend on port 5000.`);
+      }
 
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Failed to process query');
@@ -109,6 +121,12 @@ export default function App() {
       if (data.maskedCount) {
         setNpiMaskedTotal(prev => prev + data.maskedCount);
       }
+
+      // Refresh learning stats in background
+      fetch('/api/learning/stats')
+        .then(r => r.json())
+        .then(res => { if (res.stats) setLearningStats(res.stats); })
+        .catch(() => {});
     } catch (err) {
       setError(err.message);
     } finally {
@@ -192,6 +210,7 @@ export default function App() {
         onOpenConnectModal={() => setIsConnectModalOpen(true)}
         onOpenAuditModal={() => setIsAuditModalOpen(true)}
         npiMaskedTotal={npiMaskedTotal}
+        learningStats={learningStats}
       />
 
       {/* Main Studio Body */}
@@ -322,6 +341,7 @@ export default function App() {
               isLoading={isLoading}
               activePrompt={currentPrompt}
               refreshedAt={queryRefreshedAt}
+              autoHealed={queryResult?.autoHealed}
             />
           )}
 

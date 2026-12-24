@@ -312,9 +312,17 @@ async function executeQuery(rawSql) {
   } else {
     // Both Demo and Imported TWIA BillingCenter modes execute in-memory with alasql
     try {
-      const result = alasql(finalSql);
+      // Transpile PostgreSQL INTERVAL, DATE literals, and string/number coercions for AlaSQL compatibility
+      let alasqlSql = finalSql
+        .replace(/\(?([a-zA-Z0-9_\.]+)\s*-\s*INTERVAL\s*'(\d+)\s*days?'\)?/gi, 'DATEADD(day, -$2, $1)')
+        .replace(/\(?([a-zA-Z0-9_\.]+)\s*\+\s*INTERVAL\s*'(\d+)\s*days?'\)?/gi, 'DATEADD(day, $2, $1)')
+        .replace(/\bDATE\s*'([^']+)'/gi, "'$1'")
+        .replace(/([a-zA-Z0-9_\.]+)\s*=\s*'(\d+)'/gi, '($1 = $2 OR $1 = \'$2\')');
+
+      const result = alasql(alasqlSql);
       rawRows = Array.isArray(result) ? result : [];
     } catch (err) {
+
       const isMissingTable = err.message && err.message.toLowerCase().includes('table does not exist');
       const tableNameMatch = err.message && err.message.match(/Table does not exist:\s*([a-zA-Z0-9_]+)/i);
       const missingTable = tableNameMatch ? tableNameMatch[1].toLowerCase() : null;

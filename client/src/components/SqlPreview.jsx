@@ -33,7 +33,8 @@ export default function SqlPreview({
   isExecuting,
   isLoading = false,
   activePrompt = '',
-  refreshedAt = null
+  refreshedAt = null,
+  autoHealed = false
 }) {
   const [copied, setCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -105,6 +106,14 @@ export default function SqlPreview({
             <ShieldCheck className="w-3 h-3 text-emerald-600" />
             {confidence === 'high' ? 'Catalog Verified' : confidence}
           </span>
+
+          {/* Autonomous Self-Healed Badge */}
+          {autoHealed && (
+            <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1" title="Autonomously repaired by Self-Healing Reflexion Loop">
+              <Sparkles className="w-2.5 h-2.5 text-blue-600" />
+              <span>Autonomously Repaired</span>
+            </span>
+          )}
 
           {/* Refresh Timestamp Badge */}
           {refreshedAt && (

@@ -21,6 +21,11 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 *.log
+*audit_log.jsonl
+*.duckdb
+*.duckdb.wal
+*.xlsx
+*.ods
 .system_generated/
 dump-*.sql
 
@@ -29,8 +34,15 @@ dump-*.sql
 Thumbs.db
 desktop.ini
 
-# IDE files
-.vscode/
-.idea/
-*.swp
-*.swo
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+ENV/
+.pytest_cache/
+

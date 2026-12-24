@@ -19,6 +19,27 @@ if (fs.existsSync(emptyTablesPath)) {
   } catch (e) {}
 }
 
+/**
+ * Load Golden Training Queries & Domain Rules from training_queries.json
+ */
+function loadTrainingQueries() {
+  const possiblePaths = [
+    path.join(__dirname, '../../training_queries.json'),
+    path.join(__dirname, '../training_queries.json'),
+    path.join(__dirname, 'training_queries.json'),
+    path.join(process.cwd(), 'training_queries.json')
+  ];
+  for (const p of possiblePaths) {
+    if (fs.existsSync(p)) {
+      try {
+        return JSON.parse(fs.readFileSync(p, 'utf8'));
+      } catch (e) {}
+    }
+  }
+  return [];
+}
+
+
 // Known unsupported concepts that users might ask for which are outside Guidewire core schema
 const UNSUPPORTED_CONCEPTS = [
   { trigger: /\bcredit\s*scores?\b/i, attribute: 'credit_score' },
@@ -81,15 +102,22 @@ function verifySqlAgainstCatalog(sql, schema) {
     validTableNames.add(cteMatch[1].toLowerCase());
   }
 
+  // Strip SQL functions that use FROM internally (e.g. EXTRACT(DOW FROM CAST(x AS DATE)), TRIM(... FROM ...), SUBSTRING(... FROM ...))
+  const sqlForTableScan = cleanSql.replace(/\b(?:extract|trim|substring|overlay)\s*\((?:[^()]|\([^()]*\))*\)/gi, '');
+
   // Find all table occurrences after FROM or JOIN, handling optional schema prefix (e.g. public.bc_account)
   const tableRegex = /\b(?:from|join)\s+(?:([a-zA-Z0-9_]+)\.)?([a-zA-Z0-9_]+)/gi;
   let match;
   const referencedTables = new Set();
+  const reservedNonTables = [
+    'select', 'lateral', 'unnest', 'values', 'table', 'tables', 'columns', 'cast',
+    'current_date', 'current_timestamp', 'current_time', 'localtime', 'localtimestamp', 'now'
+  ];
 
-  while ((match = tableRegex.exec(cleanSql)) !== null) {
+  while ((match = tableRegex.exec(sqlForTableScan)) !== null) {
     const tbl = match[2].toLowerCase();
     // Exclude subqueries or standard SQL keywords
-    if (!['select', 'lateral', 'unnest', 'values', 'table'].includes(tbl)) {
+    if (!reservedNonTables.includes(tbl)) {
       referencedTables.add(tbl);
     }
   }
@@ -203,11 +231,76 @@ function selectRelevantTables(tables, prompt = '', suite = null) {
       score += 8;
     }
 
-    // Lockbox, Remittance, & Batch Payment Process targeting
-    if (pLower.includes('lockbox') || pLower.includes('remittance') || pLower.includes('batch payment') || pLower.includes('batch process') || pLower.includes('lockboxlineitem') || pLower.includes('batch')) {
+    // Lockbox, Remittance, Batch Payment Process, & Guest Pay targeting
+    if (pLower.includes('lockbox') || pLower.includes('remittance') || pLower.includes('batch payment') || pLower.includes('batch process') || pLower.includes('lockboxlineitem') || pLower.includes('batch') || pLower.includes('funding account') || pLower.includes('funding type') || pLower.includes('funding subtype') || pLower.includes('guest pay') || pLower.includes('guuest pay') || pLower.includes('token')) {
+      if (tName === 'bcx_lockboxlineitem_ext' || tName === 'bc_lockboxlineitem_ext') score += 80;
+      if (tName === 'bc_paymentinstrument') score += 75;
+      if (tName === 'bctl_paymentsource_ext') score += 75;
+      if (tName === 'bctl_paymentmethod') score += 70;
+      if (tName === 'bctl_acipaymentmethod_sp') score += 70;
       if (tName.includes('lockbox') || tName.includes('lineitem')) score += 40;
       if (tName.includes('money') || tName.includes('payment') || tName.includes('basemoneyreceived')) score += 15;
     }
+
+    // Autopay, Auto Draft & Payment Plan targeting
+    if (pLower.includes('autopay') || pLower.includes('auto pay') || pLower.includes('auto-pay') || pLower.includes('draft') || pLower.includes('autodraft') || pLower.includes('invoicestream')) {
+      if (tName === 'bc_invoicestream') score += 75;
+      if (tName === 'bc_plan' || tName === 'bc_accountpaymentplan') score += 55;
+      if (tName === 'bc_policyperiod' || tName === 'bc_policy') score += 45;
+      if (tName === 'bc_account') score += 35;
+    }
+
+    // Delinquency, Grace Period, & Notice of Cancellation (NOC) targeting
+    if (pLower.includes('noc') || pLower.includes('grace period') || pLower.includes('cancellation') || pLower.includes('delinquen')) {
+      if (tName === 'bc_invoice') score += 70;
+      if (tName === 'bc_account') score += 50;
+      if (tName === 'bc_policyperiod') score += 30;
+    }
+
+    // Disbursements targeting
+    if (pLower.includes('disbursement') || pLower.includes('disburse')) {
+      if (tName === 'bc_disbursement') score += 75;
+      if (tName === 'bctl_disbursementstatus') score += 60;
+      if (tName === 'bc_account') score += 40;
+      if (tName === 'bc_policyperiod' || tName === 'bc_policy') score += 35;
+    }
+
+    // Renewal targeting
+    if (pLower.includes('renew') || pLower.includes('renewal')) {
+      if (tName === 'bc_policyperiod' || tName === 'pc_policyperiod') score += 70;
+      if (tName === 'bc_account' || tName === 'pc_policy') score += 40;
+    }
+
+    // Underwriting Company targeting (TWIA & TFPA)
+    if (pLower.includes('twia') || pLower.includes('tfpa') || pLower.includes('uw') || pLower.includes('underwriting company') || pLower.includes('fair plan') || pLower.includes('windstorm')) {
+      if (tName === 'bctl_uwcompany') score += 75;
+      if (tName === 'bc_policyperiod') score += 50;
+    }
+
+    // Invoices with Autopay / Payment Instruments / Due Date / Billed targeting
+    if ((pLower.includes('invoice') || pLower.includes('invoices')) && (pLower.includes('autopay') || pLower.includes('due') || pLower.includes('instrument') || pLower.includes('payment method') || pLower.includes('stream') || pLower.includes('aci') || pLower.includes('billed') || pLower.includes('eventdate') || pLower.includes('event date'))) {
+      if (tName === 'bc_invoice') score += 75;
+      if (tName === 'bc_invoicestream') score += 70;
+      if (tName === 'bc_paymentinstrument') score += 65;
+      if (tName === 'bctl_paymentmethod') score += 60;
+      if (tName === 'bc_policyperiod') score += 55;
+      if (tName === 'bc_policy') score += 50;
+      if (tName === 'bctl_uwcompany') score += 45;
+    }
+
+    // Payment Request targeting
+    if ((pLower.includes('payment') && pLower.includes('request')) || pLower.includes('paymentrequest') || pLower.includes('prs.name')) {
+      if (tName === 'bc_paymentrequest') score += 80;
+      if (tName === 'bctl_paymentrequeststatus') score += 75;
+      if (tName === 'bc_account') score += 50;
+      if (tName === 'bc_invoice') score += 40;
+    }
+
+
+
+
+
+
 
     // Explicit suite targeting boosts from prompt text
     if ((pLower.includes('billing') || pLower.includes('bc') || pLower.includes('billingcenter')) && isBcTable(tName)) {
@@ -295,8 +388,105 @@ STRICT RULES:
 }`;
 }
 
+/**
+ * Builds native Defog SQLCoder prompt matching Defog's fine-tuning template
+ * Includes DDL definitions, domain rules, and few-shot examples from training_queries.json
+ */
+function buildDefogSqlcoderPrompt(schema, prompt = '', suite = null) {
+  // Prune to top 5 most relevant tables for fast CPU ingestion
+  const activeTables = selectRelevantTables(schema.tables, prompt, suite).slice(0, 5);
+  const suiteNames = { bc: 'BillingCenter', pc: 'PolicyCenter', cc: 'ClaimCenter' };
+  const suiteText = suite && suiteNames[suite] ? `Guidewire ${suiteNames[suite]}` : 'Guidewire Insurance Suite';
+
+  const schemaDdl = activeTables.map(t => {
+    const relevantCols = t.columns.filter(c => {
+      const cName = c.name.toLowerCase();
+      return (
+        c.isNpi ||
+        cName === 'id' ||
+        cName.includes('id') ||
+        cName.includes('name') ||
+        cName.includes('number') ||
+        cName.includes('status') ||
+        cName.includes('type') ||
+        cName.includes('date') ||
+        cName.includes('amount') ||
+        cName.includes('premium') ||
+        cName.includes('due') ||
+        cName.includes('plan') ||
+        cName.includes('instrument') ||
+        cName.includes('stream') ||
+        cName.includes('code')
+      );
+    });
+    // Keep top 15 essential columns to maintain fast token decoding
+    const colsToUse = relevantCols.length >= 3 ? relevantCols.slice(0, 15) : t.columns.slice(0, 15);
+    const colDefs = colsToUse.map(c => `  ${c.name} ${c.type || 'varchar'}`).join(',\n');
+    return `CREATE TABLE ${t.name} (\n${colDefs}\n);`;
+  }).join('\n\n');
+
+
+  // Load relevant training queries / domain rules matching prompt keywords
+  const trainingQueries = loadTrainingQueries();
+  const pLower = prompt.toLowerCase();
+  const matchedRules = [];
+  const matchedFewShot = [];
+
+  for (const tq of trainingQueries) {
+    const isMatch = (tq.variations && tq.variations.some(v => pLower.includes(v.toLowerCase()) || v.toLowerCase().includes(pLower))) ||
+                    (tq.prompt && (pLower.includes(tq.prompt.toLowerCase()) || tq.prompt.toLowerCase().includes(pLower))) ||
+                    (!pLower.includes('request') && pLower.includes('autopay') && tq.id.includes('autopay')) ||
+                    (!pLower.includes('request') && pLower.includes('draft') && tq.id.includes('autopay')) ||
+                    ((pLower.includes('noc') || pLower.includes('grace period') || (pLower.includes('cancellation') && pLower.includes('notice')) || (pLower.includes('delinquen') && pLower.includes('tomorrow'))) && tq.id.includes('delinquency')) ||
+                    (pLower.includes('disburse') && tq.id.includes('disbursement')) ||
+                    ((pLower.includes('invoice') || pLower.includes('invoices')) && (pLower.includes('autopay') || pLower.includes('instrument') || pLower.includes('aci') || pLower.includes('billed')) && tq.id.includes('invoices')) ||
+                    (((pLower.includes('payment') && pLower.includes('request')) || pLower.includes('paymentrequest') || pLower.includes('prs.name')) && tq.id.includes('payment-request')) ||
+                    ((pLower.includes('lockbox') || pLower.includes('remittance') || pLower.includes('funding') || pLower.includes('guest pay') || pLower.includes('guuest pay') || pLower.includes('token') || (pLower.includes('source system') && pLower.includes('payment'))) && tq.id.includes('lockbox'));
+    if (isMatch) {
+      if (tq.domain_rules) matchedRules.push(...tq.domain_rules);
+      matchedFewShot.push(`-- Question: ${tq.prompt}\n${tq.sql}`);
+    }
+  }
+
+
+
+
+
+  const instructionsBlock = [
+    `- Output ONLY valid PostgreSQL code.`,
+    `- Enclose the query in \`\`\`sql ... \`\`\`.`,
+    `- Use only tables listed in the schema below.`,
+    `- Underwriting Companies: TWIA policies match (pp.PolicyNumber LIKE 'TW%' OR LOWER(uw.typecode) = 'twia'). TFPA policies match (pp.PolicyNumber LIKE 'TF%' OR pp.PolicyNumber LIKE 'FP%' OR LOWER(uw.typecode) = 'tfpa'). Link via LEFT JOIN bctl_uwcompany uw ON pp.uwcompany = uw.id.`,
+    ...matchedRules.map(r => `- ${r}`)
+  ].join('\n');
+
+
+  const fewShotBlock = matchedFewShot.length > 0
+    ? `\n\n### Examples\n${matchedFewShot.join('\n\n')}`
+    : '';
+
+  return `### Task
+Generate a SQL query to answer the following question:
+\`${prompt}\`
+
+### Instructions
+${instructionsBlock}${fewShotBlock}
+
+### Database Schema
+The query will run on a PostgreSQL database for ${suiteText}.
+${schemaDdl}
+
+### Answer
+Given the database schema, here is the SQL query that answers \`${prompt}\`:
+\`\`\`sql
+`;
+}
+
 module.exports = {
   checkInformationSufficiency,
   verifySqlAgainstCatalog,
-  buildAntiHallucinationSystemPrompt
+  buildAntiHallucinationSystemPrompt,
+  buildDefogSqlcoderPrompt,
+  loadTrainingQueries
 };
+

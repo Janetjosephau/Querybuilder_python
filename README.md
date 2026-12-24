@@ -7,26 +7,33 @@ An enterprise-grade, conversational query builder for PostgreSQL databases stori
 ## 🚀 Quick Start
 
 ### 1. Prerequisites
-* **Node.js** v18+ (verified on Node v24)
-* **Ollama** running locally on `http://127.0.0.1:11434` with model `qwen2.5-coder:7b` (or `llama3`, `mistral`)
+* **Python** 3.10+ (tested on Python 3.13) & **Node.js** v18+ (for frontend)
+* **Ollama** running locally on `http://127.0.0.1:11434` with model `pxlksr/defog_sqlcoder-7b-2:Q4_K_S` or `qwen2.5-coder:7b`
 
-### 2. Launch the Application
-Run the PowerShell launch script:
+### 2. Launch the Application (Python FastAPI Backend)
+Run the automated PowerShell launch script:
 ```powershell
-.\start-studio.ps1
+.\start-studio-py.ps1
 ```
-Or start manually:
-```bash
-# Terminal 1: Backend API (Port 5000)
-cd server
-npm start
+Or the Windows Batch file:
+```cmd
+start-studio-py.bat
+```
 
-# Terminal 2: Frontend Client (Port 3000)
+Or start manually in two terminals:
+```bash
+# Terminal 1: Python FastAPI Backend (Port 5000)
+cd backend
+python -m pip install -r requirements.txt
+python main.py
+
+# Terminal 2: React Frontend Client (Port 3000)
 cd client
+npm install
 npm run dev
 ```
 
-Navigate to: `http://localhost:3000`
+Navigate to: `http://localhost:3000` (interactive API documentation available at `http://localhost:5000/docs`)
 
 ---
 
@@ -83,10 +90,8 @@ The included preloaded demo database contains 11 relational tables:
 ---
 
 ## 🧪 Automated Testing
-
-Run the test suite verifying safety, anti-hallucination rules, and masking:
+Run the Python test suite verifying safety, anti-hallucination rules, and dynamic data masking:
 ```bash
-cd server
-npm test
+python backend/tests/test_safety.py
 ```
-*(9/9 deterministic tests covering positive, negative, boundary, edge, and anti-hallucination cases).*
+*(9/9 deterministic tests covering positive, negative, boundary, edge, and anti-hallucination cases in < 5ms).*

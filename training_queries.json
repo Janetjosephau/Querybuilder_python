@@ -1,0 +1,572 @@
+[
+  {
+    "id": "bc-autopay-policies-01",
+    "suite": "bc",
+    "prompt": "Policies enabled for autopay/draft with payment plan",
+    "variations": [
+      "Policies enabled for autopay/draft with payment plan",
+      "Show policies enrolled in autopay or auto draft",
+      "Find TWIA policies on autopay with account number and plan name",
+      "List all active policies enrolled in automatic payment",
+      "Which policies have autopay enabled"
+    ],
+    "domain_rules": [
+      "Autopay enabled (Yes): inv.OverridingPaymentInstrumentID IS NOT NULL",
+      "Autopay disabled (No): inv.OverridingPaymentInstrumentID IS NULL",
+      "Join path: bc_invoicestream (inv) -> bc_policy (bp) on inv.PolicyID = bp.ID -> bc_policyperiod (pp) on bp.ID = pp.PolicyID -> bc_account (ba) on bp.AccountID = ba.ID",
+      "Payment plan lookup: bc_plan (pln) on pp.PaymentPlanID = pln.ID",
+      "TWIA policy filter: pp.PolicyNumber LIKE 'TW%'"
+    ],
+    "sql": "SELECT DISTINCT pp.PolicyNumber, ba.AccountNumber, pp.PolicyPerEffDate, pp.PolicyPerExpirDate, pln.Name AS PlanName FROM bc_invoicestream inv JOIN bc_policy bp ON inv.PolicyID = bp.ID JOIN bc_policyperiod pp ON bp.ID = pp.PolicyID JOIN bc_account ba ON bp.AccountID = ba.ID LEFT JOIN bc_plan pln ON pp.PaymentPlanID = pln.ID WHERE inv.OverridingPaymentInstrumentID IS NOT NULL AND pp.PolicyNumber LIKE 'TW%' AND pp.PolicyPerExpirDate > CURRENT_DATE ORDER BY pp.PolicyPerExpirDate DESC LIMIT 50;",
+    "explanation": "Retrieves active TWIA policies enrolled in autopay (where OverridingPaymentInstrumentID is not null) joined with bc_account and bc_plan to display account numbers, effective/expiration dates, and payment plan names."
+  },
+  {
+    "id": "bc-delinquency-noc-graceperiod-02",
+    "suite": "bc",
+    "prompt": "Showing accounts which has Delinquency started and grace period ends tomorrow and will send Noc of cancellation document",
+    "variations": [
+      "Showing accounts which has Delinquency started and grace period ends tomorrow and will send Noc of cancellation document",
+      "Accounts where delinquency started and grace period ends tomorrow",
+      "Find invoices pending Notice of Cancellation (NOC)",
+      "Show delinquent accounts with grace period ending and NOC trigger",
+      "Invoices 3 days past due with unpaid balance for cancellation notice",
+      "Accounts with grace period ending tomorrow sending NOC",
+      "can you give me policy number which will be delinquent tomorrow",
+      "can you give me policy number which will be deliquent tomorrow",
+      "policies which will be delinquent tomorrow"
+    ],
+    "domain_rules": [
+      "Delinquency grace period ending / NOC document trigger: bi.paymentduedate = CURRENT_DATE - INTERVAL '3 days' AND bi.amountdue > 0",
+      "Join path: bc_invoice (bi) JOIN bc_account (ba) ON ba.id = bi.accountid JOIN bc_policy (bp) ON bp.accountid = ba.id JOIN bc_policyperiod (pp) ON pp.policyid = bp.id",
+      "Notice of Cancellation (NOC) condition: invoice amountdue > 0"
+    ],
+    "sql": "SELECT DISTINCT pp.policynumber, bi.invoicenumber, bi.amountdue, ba.accountnumber, ba.accountname, bi.paymentduedate FROM bc_invoice bi JOIN bc_account ba ON ba.id = bi.accountid JOIN bc_policy bp ON bp.accountid = ba.id JOIN bc_policyperiod pp ON pp.policyid = bp.id WHERE bi.paymentduedate = CURRENT_DATE - INTERVAL '3 days' AND bi.amountdue > 0 ORDER BY bi.amountdue DESC LIMIT 50;",
+    "explanation": "Retrieves policies and accounts where delinquency has started and grace period is ending (invoice due date was 3 days ago with an outstanding balance > 0), triggering Notice of Cancellation (NOC) documents."
+  },
+  {
+    "id": "bc-delinquent-policies-open-16",
+    "suite": "bc",
+    "prompt": "show policy which is delinquent and status is open",
+    "variations": [
+      "show policy which is delinquent and status is open",
+      "show policy which is delinquent  has status is open",
+      "show delinquent policies",
+      "policies which are delinquent and open",
+      "open policies with delinquency",
+      "list delinquent open policies",
+      "find open policies that are delinquent",
+      "delinquent policies",
+      "delinquent policy",
+      "show policies that are delinquent and open"
+    ],
+    "domain_rules": [
+      "Policy period table: bc_policyperiod (pp)",
+      "Policy table: bc_policy (bp) ON pp.policyid = bp.id",
+      "Account table: bc_account (ba) ON bp.accountid = ba.id",
+      "Invoice table: bc_invoice (bi) ON bi.accountid = ba.id",
+      "Delinquency condition: bi.amountdue > 0 OR ba.delinquencystatus LIKE '%Past Due%' OR ba.delinquencystatus LIKE '%Delinquent%'",
+      "Open policy status filter: pp.cancelstatus = 'In Force' OR pp.cancelstatus IS NULL"
+    ],
+    "sql": "SELECT DISTINCT pp.policynumber, ba.accountnumber, ba.accountname, pp.policypereffdate AS effective_date, pp.policyperexpirdate AS expiration_date, COALESCE(pp.cancelstatus, 'In Force') AS policy_status, COALESCE(ba.delinquencystatus, 'Delinquent') AS delinquency_status, bi.invoicenumber, bi.amountdue AS outstanding_amount FROM bc_policyperiod pp JOIN bc_policy bp ON pp.policyid = bp.id JOIN bc_account ba ON bp.accountid = ba.id JOIN bc_invoice bi ON bi.accountid = ba.id WHERE (bi.amountdue > 0 OR ba.delinquencystatus LIKE '%Past Due%' OR ba.delinquencystatus LIKE '%Delinquent%') AND (pp.cancelstatus = 'In Force' OR pp.cancelstatus IS NULL) ORDER BY bi.amountdue DESC LIMIT 50;",
+    "explanation": "Retrieves open active policies associated with delinquent accounts and past-due unpaid invoices, joined across bc_policyperiod, bc_policy, bc_account, and bc_invoice."
+  },
+  {
+    "id": "bc-invoice-due-status-policy-17",
+    "suite": "bc",
+    "prompt": "give me policy number which has invoice that is in due status",
+    "variations": [
+      "give me policy number which has invoice that is in due status",
+      "give me policy number which has invoice in due status",
+      "policies with invoice in due status",
+      "show invoices in due status with policy number",
+      "invoices that are in due status",
+      "past due invoices with policy number"
+    ],
+    "domain_rules": [
+      "Invoice table: bc_invoice (i)",
+      "Invoice status typelist: bctl_invoicestatus (ist) ON ist.id = i.status WHERE LOWER(ist.name) = 'due'",
+      "Account join: bc_account (a) ON i.accountid = a.id",
+      "Policy join: bc_policy (bp) ON bp.accountid = a.id JOIN bc_policyperiod (pp) ON pp.policyid = bp.id"
+    ],
+    "sql": "SELECT DISTINCT pp.policynumber, i.invoicenumber, a.accountnumber, a.accountname, i.paymentduedate AS duedate, i.amount AS billed_amount, i.amountdue AS past_due_balance, ist.name AS status FROM bc_invoice i JOIN bctl_invoicestatus ist ON ist.id = i.status JOIN bc_account a ON i.accountid = a.id JOIN bc_policy bp ON bp.accountid = a.id JOIN bc_policyperiod pp ON pp.policyid = bp.id WHERE LOWER(ist.name) = 'due' ORDER BY past_due_balance DESC LIMIT 50;",
+    "explanation": "Retrieves policy numbers and invoices in 'Due' status from bc_invoice joined with bctl_invoicestatus, bc_account, bc_policy, and bc_policyperiod."
+  },
+  {
+    "id": "bc-invoice-billed-status-policy-19",
+    "suite": "bc",
+    "prompt": "give me policy number which has invoice in billed status",
+    "variations": [
+      "give me policy number which has invoice in billed status",
+      "give me policy number which has invoice that is in billed status",
+      "policies with invoice in billed status",
+      "show invoices in billed status with policy number",
+      "invoices that are in billed status"
+    ],
+    "domain_rules": [
+      "Invoice table: bc_invoice (i)",
+      "Invoice status typelist: bctl_invoicestatus (ist) ON ist.id = i.status WHERE LOWER(ist.name) = 'billed'",
+      "Account join: bc_account (a) ON i.accountid = a.id",
+      "Policy join: bc_policy (bp) ON bp.accountid = a.id JOIN bc_policyperiod (pp) ON pp.policyid = bp.id"
+    ],
+    "sql": "SELECT DISTINCT pp.policynumber, i.invoicenumber, a.accountnumber, a.accountname, i.paymentduedate AS duedate, i.amount AS billed_amount, i.amountdue AS past_due_balance, ist.name AS status FROM bc_invoice i JOIN bctl_invoicestatus ist ON ist.id = i.status JOIN bc_account a ON i.accountid = a.id JOIN bc_policy bp ON bp.accountid = a.id JOIN bc_policyperiod pp ON pp.policyid = bp.id WHERE LOWER(ist.name) = 'billed' ORDER BY past_due_balance DESC LIMIT 50;",
+    "explanation": "Retrieves policy numbers and invoices in 'Billed' status from bc_invoice joined with bctl_invoicestatus, bc_account, bc_policy, and bc_policyperiod."
+  },
+  {
+    "id": "bc-policy-billed-date-tomorrow-18",
+    "suite": "bc",
+    "prompt": "give me policy number which has billed date as tomorrow",
+    "variations": [
+      "give me policy number which has billed date as tomorrow",
+      "give me policy number which has billing date as tomorrow",
+      "give me policy number which has bill date as tomorrow",
+      "policies with billed date tomorrow",
+      "show invoices billed tomorrow with policy number",
+      "policies which will be billed tomorrow"
+    ],
+    "domain_rules": [
+      "Invoice billing date column: bc_invoice.eventdate (bi.eventdate = CURRENT_DATE + INTERVAL '1 day')",
+      "Join path: bc_invoice (bi) JOIN bc_account (ba) ON ba.id = bi.accountid JOIN bc_policy (bp) ON bp.accountid = ba.id JOIN bc_policyperiod (pp) ON pp.policyid = bp.id"
+    ],
+    "sql": "SELECT DISTINCT pp.policynumber, bi.invoicenumber, ba.accountnumber, ba.accountname, bi.amount AS billed_amount, bi.amountdue, bi.eventdate AS billed_date, bi.paymentduedate AS payment_due_date FROM bc_invoice bi JOIN bc_account ba ON ba.id = bi.accountid JOIN bc_policy bp ON bp.accountid = ba.id JOIN bc_policyperiod pp ON pp.policyid = bp.id WHERE bi.eventdate = CURRENT_DATE + INTERVAL '1 day' ORDER BY bi.eventdate DESC LIMIT 50;",
+    "explanation": "Retrieves policy numbers and invoices where the billed date (bc_invoice.eventdate) is tomorrow (CURRENT_DATE + INTERVAL '1 day'), joined across bc_invoice, bc_account, bc_policy, and bc_policyperiod."
+  },
+  {
+    "id": "bc-approved-disbursements-03",
+    "suite": "bc",
+    "prompt": "Show all disbursement",
+    "variations": [
+      "Show all disbursement",
+      "Show all disbursements",
+      "give me policies which has disbursement",
+      "give me policies which have disbursements",
+      "policies which has disbursement",
+      "policies with disbursement",
+      "policies having disbursements",
+      "List approved disbursements with policy and account details",
+      "Disbursements for active unclosed policies",
+      "Find all disbursements with status approved",
+      "Show disbursements"
+    ],
+    "domain_rules": [
+      "Disbursement records: bc_disbursement (d)",
+      "Disbursement status lookup: bctl_disbursementstatus (ds) ON ds.ID = d.Status AND ds.NAME = 'Approved'",
+      "Join path: bc_account (a) JOIN bc_disbursement (d) ON d.AccountID = a.ID JOIN bc_policy (pol) ON pol.AccountID = a.ID JOIN bc_policyperiod (pp) ON pp.PolicyID = pol.ID",
+      "Active policy filter: (pp.PolicyPerExpirDate >= CURRENT_DATE OR pp.PolicyPerExpirDate >= '2026-10-29') AND pp.CloseDate IS NULL"
+    ],
+    "sql": "SELECT a.AccountNumber, pp.PolicyNumber, pp.TermNumber, pp.PolicyPerEffDate, pp.PolicyPerExpirDate, pp.CloseDate, d.Amount, ds.NAME AS DisbursementStatus FROM bc_account a JOIN bc_disbursement d ON d.AccountID = a.ID JOIN bctl_disbursementstatus ds ON ds.ID = d.Status AND ds.NAME = 'Approved' JOIN bc_policy pol ON pol.AccountID = a.ID JOIN bc_policyperiod pp ON pp.PolicyID = pol.ID WHERE pp.CloseDate IS NULL ORDER BY d.Amount DESC LIMIT 50;",
+    "explanation": "Retrieves approved disbursements from bc_disbursement joined with status from bctl_disbursementstatus, account numbers from bc_account, and active policies from bc_policyperiod."
+  },
+  {
+    "id": "bc-disbursements-sent-awaiting-04",
+    "suite": "bc",
+    "prompt": "List disbursements with status sent policy and account details, with status awaiting approval",
+    "variations": [
+      "List disbursements with status sent policy and account details,with status awaiting approval",
+      "Show disbursements with status sent or awaiting approval",
+      "List disbursements pending or sent with policy and account details",
+      "Disbursements with status Sent",
+      "Disbursements with status Awaiting Approval"
+    ],
+    "domain_rules": [
+      "Disbursement status filtering: bctl_disbursementstatus (ds) ON ds.ID = d.Status WHERE ds.NAME IN ('Sent', 'Awaiting approval', 'Awaiting Approval')",
+      "Join path: bc_account (a) JOIN bc_disbursement (d) ON d.AccountID = a.ID JOIN bctl_disbursementstatus (ds) ON ds.ID = d.Status JOIN bc_policy (pol) ON pol.AccountID = a.ID JOIN bc_policyperiod (pp) ON pp.PolicyID = pol.ID",
+      "Active policy filter: pp.CloseDate IS NULL"
+    ],
+    "sql": "SELECT a.AccountNumber, pp.PolicyNumber, pp.TermNumber, pp.PolicyPerEffDate, pp.PolicyPerExpirDate, pp.CloseDate, d.Amount, ds.NAME AS DisbursementStatus FROM bc_account a JOIN bc_disbursement d ON d.AccountID = a.ID JOIN bctl_disbursementstatus ds ON ds.ID = d.Status JOIN bc_policy pol ON pol.AccountID = a.ID JOIN bc_policyperiod pp ON pp.PolicyID = pol.ID WHERE ds.NAME IN ('Sent', 'Awaiting approval', 'Awaiting Approval') AND pp.CloseDate IS NULL ORDER BY d.Amount DESC LIMIT 50;",
+    "explanation": "Retrieves disbursements with status 'Sent' or 'Awaiting approval' from bc_disbursement joined with bctl_disbursementstatus, bc_account, and active policy periods from bc_policyperiod."
+  },
+  {
+    "id": "bc-policy-expiry-date-05",
+    "suite": "bc",
+    "prompt": "Find policy with Expiry date",
+    "variations": [
+      "Find policy with Expiry date",
+      "Find policies with expiry date",
+      "List policies expiring on or after a date",
+      "Show policy periods where PolicyPerExpirDate >= date",
+      "Find policies with expiration date",
+      "Select PolicyNumber, * from bc_policyperiod where PolicyPerExpirDate >= '10/10/2026'"
+    ],
+    "domain_rules": [
+      "Policy period table: bc_policyperiod (pp)",
+      "Expiration date column: pp.PolicyPerExpirDate",
+      "Effective date column: pp.PolicyPerEffDate",
+      "Account join: bc_account (a) ON pp.AccountID = a.ID",
+      "Date filter: pp.PolicyPerExpirDate >= 'YYYY-MM-DD' or pp.PolicyPerExpirDate >= CURRENT_DATE"
+    ],
+    "sql": "SELECT pp.PolicyNumber, pp.TermNumber, a.AccountNumber, a.AccountName, pp.PolicyPerEffDate, pp.PolicyPerExpirDate, pp.CancelStatus FROM bc_policyperiod pp LEFT JOIN bc_account a ON pp.AccountID = a.ID WHERE pp.PolicyPerExpirDate >= '2026-10-10' ORDER BY pp.PolicyPerExpirDate ASC LIMIT 50;",
+    "explanation": "Retrieves policies from bc_policyperiod expiring on or after the specified date (e.g. 10/10/2026) joined with account details."
+  },
+  {
+    "id": "bc-policy-renewal-60days-06",
+    "suite": "bc",
+    "prompt": "policies will renew 60 days from policy expiration date",
+    "variations": [
+      "policies will renew 60 days from policy expiration date",
+      "policies up for renewal in the next 60 days",
+      "show policies renewing in 60 days",
+      "policies expiring in the next 60 days for renewal",
+      "find policies within 60 days of renewal",
+      "policies eligible for renewal notice 60 days before expiration"
+    ],
+    "domain_rules": [
+      "Policy renewal window (60 days): pp.PolicyPerExpirDate BETWEEN CURRENT_DATE AND (CURRENT_DATE + INTERVAL '60 days')",
+      "Renewal notice trigger: (pp.PolicyPerExpirDate - INTERVAL '60 days') <= CURRENT_DATE AND pp.PolicyPerExpirDate > CURRENT_DATE",
+      "Active policy filter: pp.CancelStatus = 'In Force' OR pp.CancelStatus IS NULL",
+      "Join path: bc_policyperiod (pp) LEFT JOIN bc_account (a) ON pp.AccountID = a.ID"
+    ],
+    "sql": "SELECT pp.PolicyNumber, a.AccountNumber, a.AccountName, pp.PolicyPerEffDate AS EffectiveDate, pp.PolicyPerExpirDate AS ExpirationDate, (pp.PolicyPerExpirDate - INTERVAL '60 days') AS RenewalNoticeDate, pp.CancelStatus FROM bc_policyperiod pp LEFT JOIN bc_account a ON pp.AccountID = a.ID WHERE pp.PolicyPerExpirDate BETWEEN CURRENT_DATE AND (CURRENT_DATE + INTERVAL '60 days') AND (pp.CancelStatus = 'In Force' OR pp.CancelStatus IS NULL) ORDER BY pp.PolicyPerExpirDate ASC LIMIT 50;",
+    "explanation": "Retrieves active policies that expire within the next 60 days (triggering the 60-day renewal cycle and notice generation) from bc_policyperiod joined with bc_account."
+  },
+  {
+    "id": "bc-policy-renewal-workflow-stages-07",
+    "suite": "bc",
+    "prompt": "renewal transaction will start 60 days prior to expiry and on 35 days prior to expiry it will be offer submitted and on expiry day renewal transaction will get effective if its autodraft/autopay enabled or else will be in renewing status",
+    "variations": [
+      "renewal transaction will start 60 days prior to expiry and on 35 days prior to expiry it will be offer submitted and on expiry day renewal transaction will get effective if its autodraft/autopay enabled or else will be in renewing status",
+      "Show renewal workflow stages and autopay status for renewing policies",
+      "Policies 35 days prior to expiry offer submitted",
+      "Policies renewing with autodraft getting effective on expiry date",
+      "Policies in renewing status without autopay",
+      "Renewal timeline 60 days start 35 days offer submitted"
+    ],
+    "domain_rules": [
+      "Renewal Start Milestone: pp.PolicyPerExpirDate - INTERVAL '60 days'",
+      "Offer Submitted Milestone: pp.PolicyPerExpirDate - INTERVAL '35 days'",
+      "Expiry Day Outcome (Autopay Yes): If inv.OverridingPaymentInstrumentID IS NOT NULL, renewal becomes Effective on expiry date",
+      "Expiry Day Outcome (Autopay No): If inv.OverridingPaymentInstrumentID IS NULL, remains in Renewing status awaiting manual payment",
+      "Join path: bc_policyperiod (pp) JOIN bc_policy (bp) ON pp.PolicyID = bp.ID JOIN bc_account (a) ON pp.AccountID = a.ID LEFT JOIN bc_invoicestream (inv) ON inv.PolicyID = bp.ID"
+    ],
+    "sql": "SELECT pp.PolicyNumber, a.AccountNumber, a.AccountName, pp.PolicyPerEffDate AS EffectiveDate, pp.PolicyPerExpirDate AS ExpirationDate, (pp.PolicyPerExpirDate - INTERVAL '60 days') AS RenewalStartDate, (pp.PolicyPerExpirDate - INTERVAL '35 days') AS OfferSubmittedDate, CASE WHEN inv.OverridingPaymentInstrumentID IS NOT NULL THEN 'AutoPay Enrolled - Auto Renews Effective on Expiry' ELSE 'No AutoPay - Stays in Renewing Status' END AS RenewalExpiryOutcome FROM bc_policyperiod pp JOIN bc_policy bp ON pp.PolicyID = bp.ID JOIN bc_account a ON pp.AccountID = a.ID LEFT JOIN bc_invoicestream inv ON inv.PolicyID = bp.ID WHERE pp.PolicyPerExpirDate >= CURRENT_DATE AND (pp.CancelStatus = 'In Force' OR pp.CancelStatus IS NULL) ORDER BY pp.PolicyPerExpirDate ASC LIMIT 50;",
+    "explanation": "Calculates the Guidewire renewal timeline milestones (60 days prior renewal start, 35 days prior offer submitted) and determines whether policies will auto-renew into Effective status on expiry date based on Autopay/Auto-draft enrollment (inv.OverridingPaymentInstrumentID is not null) or remain in Renewing status."
+  },
+  {
+    "id": "bc-policies-tfpa-autopay-08",
+    "suite": "bc",
+    "prompt": "Find TFPA policies enabled for autopay with payment plan",
+    "variations": [
+      "Find TFPA policies enabled for autopay with payment plan",
+      "Show TFPA policies on autopay",
+      "List TFPA active policies enrolled in automatic draft",
+      "TFPA policies with payment plan and autopay enabled",
+      "Show all TFPA policies"
+    ],
+    "domain_rules": [
+      "Underwriting Companies: TWIA (Texas Windstorm Insurance Association) and TFPA (Texas FAIR Plan Association)",
+      "TFPA Filter: pp.PolicyNumber LIKE 'TF%' OR pp.PolicyNumber LIKE 'FP%' OR LOWER(uw.typecode) = 'tfpa' OR LOWER(uw.name) LIKE '%tfpa%' OR LOWER(uw.name) LIKE '%fair plan%'",
+      "TWIA Filter: pp.PolicyNumber LIKE 'TW%' OR LOWER(uw.typecode) = 'twia' OR LOWER(uw.name) LIKE '%twia%' OR LOWER(uw.name) LIKE '%windstorm%'",
+      "UW Company join: LEFT JOIN bctl_uwcompany uw ON pp.uwcompany = uw.id",
+      "Autopay enabled (Yes): inv.OverridingPaymentInstrumentID IS NOT NULL",
+      "Join path: bc_invoicestream (inv) JOIN bc_policy (bp) ON inv.PolicyID = bp.ID JOIN bc_policyperiod (pp) ON bp.ID = pp.PolicyID JOIN bc_account (ba) ON bp.AccountID = ba.ID LEFT JOIN bc_plan (pln) ON pp.PaymentPlanID = pln.ID"
+    ],
+    "sql": "SELECT DISTINCT pp.PolicyNumber, COALESCE(uw.name, 'TFPA') AS UWCompany, ba.AccountNumber, pp.PolicyPerEffDate, pp.PolicyPerExpirDate, pln.Name AS PlanName FROM bc_invoicestream inv JOIN bc_policy bp ON inv.PolicyID = bp.ID JOIN bc_policyperiod pp ON bp.ID = pp.PolicyID JOIN bc_account ba ON bp.AccountID = ba.ID LEFT JOIN bctl_uwcompany uw ON pp.uwcompany = uw.id LEFT JOIN bc_plan pln ON pp.PaymentPlanID = pln.ID WHERE inv.OverridingPaymentInstrumentID IS NOT NULL AND (pp.PolicyNumber LIKE 'TF%' OR pp.PolicyNumber LIKE 'FP%' OR LOWER(uw.typecode) = 'tfpa') AND pp.PolicyPerExpirDate > CURRENT_DATE ORDER BY pp.PolicyPerExpirDate DESC LIMIT 50;",
+    "explanation": "Retrieves active TFPA (Texas FAIR Plan Association) policies enrolled in autopay joined with bctl_uwcompany, bc_account, and bc_plan."
+  },
+  {
+    "id": "bc-invoices-autopay-due-tomorrow-09",
+    "suite": "bc",
+    "prompt": "Invoice which has due date tomorrow with Autopay or we can give data range for payment due date",
+    "variations": [
+      "Invoice which has due date tomorrow with Autopay or we can give data range for payment due date",
+      "Invoices due tomorrow with Autopay",
+      "Show invoices with autopay due tomorrow",
+      "Invoices due tomorrow on automatic draft",
+      "Invoices with autopay payment due date range",
+      "Find invoices on autopay payment instrument with due date"
+    ],
+    "domain_rules": [
+      "Autopay Invoice Link: bc_invoice (i) JOIN bc_invoicestream (s) ON i.InvoiceStreamID = s.ID JOIN bc_paymentinstrument (pi) ON s.OverridingPaymentInstrumentID = pi.ID JOIN bctl_paymentmethod (pm) ON pi.PaymentMethod = pm.ID",
+      "ACI Electronic/Autopay Methods: pm.ID IN (10004, 10005, 10006) OR LOWER(pm.NAME) LIKE '%ach%' OR LOWER(pm.NAME) LIKE '%electronic%'",
+      "Due Date Tomorrow: i.PaymentDueDate = CURRENT_DATE + INTERVAL '1 day'",
+      "Due Date Range: i.PaymentDueDate BETWEEN DATE 'YYYY-MM-DD' AND DATE 'YYYY-MM-DD'"
+    ],
+    "sql": "SELECT i.PaymentDueDate, pm.NAME AS PaymentMethod, i.InvoiceNumber, i.AmountDue FROM bc_invoice AS i JOIN bc_invoicestream AS s ON i.InvoiceStreamID = s.ID JOIN bc_paymentinstrument AS pi ON s.OverridingPaymentInstrumentID = pi.ID JOIN bctl_paymentmethod AS pm ON pi.PaymentMethod = pm.ID WHERE pm.ID IN (10004, 10005, 10006) AND i.PaymentDueDate > DATE '2026-10-06' AND i.PaymentDueDate < DATE '2026-10-08' ORDER BY i.PaymentDueDate;",
+    "explanation": "Retrieves invoices scheduled for autopay via payment instruments (ACI ACH / recurring methods pm.ID IN (10004, 10005, 10006)) with payment due date within the specified range, joined with bc_invoicestream and bc_paymentinstrument."
+  },
+  {
+    "id": "bc-invoices-billed-autopay-twia-10",
+    "suite": "bc",
+    "prompt": "Invoice Billed tomorrow with Autopay policy only twia",
+    "variations": [
+      "Invoice Billed tomorrow with Autopay policy only twia",
+      "Invoices billed tomorrow with autopay for TWIA policies",
+      "Show TWIA invoices billed tomorrow on automatic draft",
+      "Invoices with eventdate tomorrow on autopay for TWIA",
+      "TWIA invoices billed between dates with ACI autopay",
+      "Find TWIA invoices billed tomorrow with payment instrument"
+    ],
+    "domain_rules": [
+      "Invoice Billed Date: inv.eventdate represents the billing event date (distinct from inv.paymentduedate which is the payment due date).",
+      "Billed Tomorrow: inv.eventdate = CURRENT_DATE + INTERVAL '1 day' (or explicit date range: inv.eventdate >= DATE 'YYYY-MM-DD' AND inv.eventdate < DATE 'YYYY-MM-DD').",
+      "Autopay Payment Instrument Link: bc_invoice (inv) JOIN bc_invoicestream (stream) ON stream.id = inv.invoicestreamid JOIN bc_paymentinstrument (pi) ON pi.id = stream.overridingpaymentinstrumentid JOIN bctl_paymentmethod (pm) ON pm.id = pi.paymentmethod.",
+      "ACI Autopay Methods: pm.id IN (10004, 10005, 10006) OR LOWER(pm.name) LIKE '%ach%' OR LOWER(pm.name) LIKE '%electronic%'.",
+      "TWIA Policy Link & Filter: stream (bc_invoicestream) JOIN bc_policy (pol) ON stream.policyid = pol.id JOIN bc_policyperiod (pp) ON pp.policyid = pol.id LEFT JOIN bctl_uwcompany (uw) ON pp.uwcompany = uw.id WHERE (pp.policynumber LIKE 'TW%' OR LOWER(uw.typecode) = 'twia')."
+    ],
+    "sql": "SELECT inv.eventdate, pm.name AS payment_method, inv.invoicenumber, inv.amountdue, pp.policynumber FROM bc_invoice AS inv JOIN bc_invoicestream AS stream ON stream.id = inv.invoicestreamid JOIN bc_paymentinstrument AS pi ON pi.id = stream.overridingpaymentinstrumentid JOIN bctl_paymentmethod AS pm ON pm.id = pi.paymentmethod JOIN bc_policy AS pol ON stream.policyid = pol.id JOIN bc_policyperiod AS pp ON pp.policyid = pol.id LEFT JOIN bctl_uwcompany AS uw ON pp.uwcompany = uw.id WHERE pm.id IN (10004, 10005, 10006) AND (pp.policynumber LIKE 'TW%' OR LOWER(uw.typecode) = 'twia') AND inv.eventdate >= DATE '2026-10-03' AND inv.eventdate < DATE '2026-10-08' ORDER BY inv.eventdate;",
+    "explanation": "Retrieves invoices billed within the date range (or billed tomorrow via inv.eventdate) for TWIA policies enrolled in autopay via ACI payment instruments (pm.id IN (10004, 10005, 10006)), joining bc_invoice, bc_invoicestream, bc_paymentinstrument, bctl_paymentmethod, bc_policy, and bc_policyperiod."
+  },
+  {
+    "id": "bc-payment-requests-status-11",
+    "suite": "bc",
+    "prompt": "To find Payment request with different status change prs.NAME to Requested, drafted,canceled,closed,drafted,created",
+    "variations": [
+      "To find Payment request with different status change prs.NAME to Requested, drafted,canceled,closed,drafted,created",
+      "Find Payment requests with status Requested",
+      "Show payment requests with status Drafted",
+      "List payment requests by status",
+      "Payment requests with status Canceled or Closed",
+      "Find payment requests with different status change prs.NAME",
+      "Show payment requests with status Created",
+      "Payment requests with status Drafted or Requested"
+    ],
+    "domain_rules": [
+      "Payment Request Table: bc_paymentrequest (pr)",
+      "Status Typelist: bctl_paymentrequeststatus (prs) on prs.id = pr.status",
+      "Account Join: bc_account (ba) on ba.id = pr.accountid",
+      "Invoice Join: bc_invoice (i) on i.id = pr.invoiceid",
+      "Status Filtering: Filter on prs.name (e.g. prs.name = 'Requested', 'Drafted', 'Canceled', 'Closed', 'Created') or multiple statuses using prs.name IN ('Requested', 'Drafted', 'Canceled', 'Closed', 'Created')",
+      "Full Join Path: bc_paymentrequest (pr) JOIN bctl_paymentrequeststatus (prs) ON prs.id = pr.status JOIN bc_account (ba) ON ba.id = pr.accountid LEFT JOIN bc_invoice (i) ON i.id = pr.invoiceid"
+    ],
+    "sql": "SELECT pr.id AS payment_request_id, ba.accountnumber, i.invoicenumber, pr.requestdate, pr.draftdate, pr.duedate, pr.amount, prs.name AS status FROM bc_paymentrequest pr JOIN bctl_paymentrequeststatus prs ON prs.id = pr.status JOIN bc_account ba ON ba.id = pr.accountid LEFT JOIN bc_invoice i ON i.id = pr.invoiceid WHERE prs.name = 'Requested' ORDER BY pr.requestdate DESC LIMIT 50;",
+    "explanation": "Retrieves payment requests from bc_paymentrequest joined with bctl_paymentrequeststatus (prs), bc_account, and bc_invoice, filtering on status via prs.name (changeable to 'Requested', 'Drafted', 'Canceled', 'Closed', 'Created')."
+  },
+  {
+    "id": "bc-payment-requests-fixed-draftdate-12",
+    "suite": "bc",
+    "prompt": "Payment requests with status Fixed and draft date range with account and policy details",
+    "variations": [
+      "Payment requests with status Fixed and draft date range with account and policy details",
+      "Find payment requests with status Fixed",
+      "Show Fixed payment requests with draft date range",
+      "Payment requests with status Fixed between draft dates",
+      "List payment requests for account with status Fixed",
+      "Payment requests with status Fixed where draft date between 2026-09-05 and 2026-10-09",
+      "Payment requests with status Fixed policy and account details"
+    ],
+    "domain_rules": [
+      "Payment Request Table: bc_paymentrequest (pr)",
+      "Fixed Status Filter: bctl_paymentrequeststatus (prs) ON prs.ID = pr.Status AND prs.NAME = 'Fixed'",
+      "Account Join: bc_account (a) ON a.ID = pr.AccountID",
+      "Invoice Join: bc_invoice (inv) ON inv.ID = pr.InvoiceID",
+      "Policy & Policy Period Joins: bc_policy (p) ON p.AccountID = a.ID JOIN bc_policyperiod (pp) ON pp.PolicyID = p.ID",
+      "Draft Date Range Filter: pr.DraftDate >= DATE 'YYYY-MM-DD' AND pr.DraftDate < DATE 'YYYY-MM-DD'",
+      "Optional Account Filter: a.AccountNumber = '...' (e.g. 'F000165645' or 'BC-TWIA-800101')",
+      "Order By: pr.CreateTime ASC"
+    ],
+    "sql": "SELECT DISTINCT a.AccountNumber, a.AccountName, pr.Status, prs.NAME AS StatusName, pr.CreateTime, pr.RequestDate, pr.DraftDate, inv.InvoiceNumber, pr.Amount FROM bc_paymentrequest AS pr JOIN bc_account AS a ON a.ID = pr.AccountID JOIN bctl_paymentrequeststatus AS prs ON prs.ID = pr.Status AND prs.NAME = 'Fixed' JOIN bc_invoice AS inv ON inv.ID = pr.InvoiceID JOIN bc_policy AS p ON p.AccountID = a.ID JOIN bc_policyperiod AS pp ON pp.PolicyID = p.ID WHERE pr.DraftDate >= DATE '2026-09-05' AND pr.DraftDate < DATE '2026-10-09' ORDER BY pr.CreateTime ASC LIMIT 50;",
+    "explanation": "Retrieves distinct payment requests with status 'Fixed' within a specified DraftDate range joined with bc_account, bctl_paymentrequeststatus, bc_invoice, bc_policy, and bc_policyperiod."
+  },
+  {
+    "id": "bc-lockbox-payments-sourcesystem-13",
+    "suite": "bc",
+    "prompt": "To find lockbox payments with sourcesystem ,accountnumber ,created date",
+    "variations": [
+      "To find lockbox payments with sourcesystem ,accountnumber ,created date",
+      "Find lockbox payments with source system, account number, and created date",
+      "Lockbox payments joined with payment source after 2026-10-06",
+      "Show lockbox line items with payment source name and account number",
+      "Find lockbox payments with sourcesystem and created date",
+      "Lockbox payments by source system"
+    ],
+    "domain_rules": [
+      "Lockbox Line Item Table: bcx_lockboxlineitem_ext (ll) (or bc_lockboxlineitem_ext depending on schema version)",
+      "Payment Source Typelist Join: INNER JOIN bctl_paymentsource_ext (ps) ON ps.id = ll.sourcesystem",
+      "Payment Source Name Column: ps.name AS payment_source_name",
+      "Selected Columns: ll.refnumberinternal, ps.name AS payment_source_name, ll.accountnumber, ll.createtime, ll.refnumberoverride",
+      "Created Date Filter: ll.createtime > 'YYYY-MM-DD' (e.g. ll.createtime > '2026-10-06')",
+      "Order By: ll.createtime DESC"
+    ],
+    "sql": "SELECT ll.refnumberinternal, ps.name AS payment_source_name, ll.accountnumber, ll.createtime, ll.refnumberoverride FROM bcx_lockboxlineitem_ext ll INNER JOIN bctl_paymentsource_ext ps ON ps.id = ll.sourcesystem WHERE ll.createtime > '2026-10-06' ORDER BY ll.createtime DESC LIMIT 50;",
+    "explanation": "Retrieves lockbox payment line items from bcx_lockboxlineitem_ext joined with bctl_paymentsource_ext on sourcesystem, displaying internal reference numbers, payment source names, account numbers, and creation timestamps."
+  },
+  {
+    "id": "bc-lockbox-payments-funding-source-14",
+    "suite": "bc",
+    "prompt": "To find payment from particular source system ,funding account ,funding type ,offer /policy number",
+    "variations": [
+      "To find payment from particular source system ,funding account ,funding type ,offer /policy number",
+      "Find payments from source system with funding account and funding type",
+      "Lockbox payments by source system 10003 with funding account and offer policy number",
+      "Show lockbox payments with initiation date, amount due, amount paid, ACI fee, funding subtype, and policy offer number",
+      "Find payments from particular source system 10003 created after 2026-10-05",
+      "Lockbox payments funding account and funding subtype"
+    ],
+    "domain_rules": [
+      "Lockbox Line Item Table: bcx_lockboxlineitem_ext (le)",
+      "Funding Account Typelist Join: JOIN bctl_paymentmethod (bp) ON le.paymentmethod = bp.id (bp.description AS fundingAccount)",
+      "Funding Subtype Typelist Join: JOIN bctl_acipaymentmethod_sp (ap) ON ap.id = le.acipaymentmethod (ap.typecode AS fundingSubtype)",
+      "Source System Filter: le.sourcesystem = '10003' (or integer 10003)",
+      "Created Date Filter: le.createtime > 'YYYY-MM-DD' (e.g. le.createtime > '2026-10-05')",
+      "Selected Columns: le.createtime, le.initiationdate, le.amountdue, le.amountpaid, le.acifeeamount, bp.description AS fundingAccount, ap.typecode AS fundingSubtype, le.refnumberinternal, le.policyoffernumberinternal, le.payeremailaddress",
+      "Order By: le.createtime DESC"
+    ],
+    "sql": "SELECT le.createtime, le.initiationdate, le.amountdue, le.amountpaid, le.acifeeamount, bp.description AS fundingAccount, ap.typecode AS fundingSubtype, le.refnumberinternal, le.policyoffernumberinternal, le.payeremailaddress FROM bcx_lockboxlineitem_ext le JOIN bctl_paymentmethod bp ON le.paymentmethod = bp.id JOIN bctl_acipaymentmethod_sp ap ON ap.id = le.acipaymentmethod WHERE le.createtime > '2026-10-05' AND le.sourcesystem = '10003' ORDER BY le.createtime DESC LIMIT 50;",
+    "explanation": "Retrieves lockbox payment line items for a specific source system (sourcesystem = '10003') and creation date (> '2026-10-05') joined with bctl_paymentmethod (fundingAccount) and bctl_acipaymentmethod_sp (fundingSubtype), showing amounts, fees, internal reference numbers, policy offer numbers, and payer emails."
+  },
+  {
+    "id": "bc-lockbox-guest-pay-aci-token-15",
+    "suite": "bc",
+    "prompt": "To find token,paymentmethod ,bankaccount,acipayment method payment ,amount due ,create time (guuest pay is aci)",
+    "variations": [
+      "To find token,paymentmethod ,bankaccount,acipayment method payment ,amount due ,create time (guuest pay is aci)",
+      "Find guest pay payments from ACI with token, bank account, and amount due",
+      "Show lockbox guest pay ACI payments with token and payment instrument",
+      "Guest pay is ACI: find token, payment method, bank account, amount due, and create time",
+      "Find ACI guest payments with token and masked credit card or bank account",
+      "Lockbox line items with payment instrument token and ACI payment method"
+    ],
+    "domain_rules": [
+      "Guest Pay Definition: Guest Pay is processed through ACI Speedpay Gateway (sourcesystem = 10003)",
+      "Lockbox Line Item Table: bcx_lockboxlineitem_ext (li)",
+      "Payment Instrument Join: LEFT JOIN bc_paymentinstrument (pi) ON pi.id = li.paymentinstrument (provides pi.token, pi.detail, pi.createtime)",
+      "ACI Payment Method Typelist: LEFT JOIN bctl_acipaymentmethod_sp (acipmtl) ON acipmtl.id = li.acipaymentmethod",
+      "Payment Method Typelist: LEFT JOIN bctl_paymentmethod (pmtl) ON pmtl.id = li.paymentmethod",
+      "Payment Source Typelist: LEFT JOIN bctl_paymentsource_ext (psrc) ON psrc.id = li.sourcesystem",
+      "Source System Condition: li.sourcesystem = 10003 (or '10003')",
+      "Created Date Filter: li.createtime > 'YYYY-MM-DD HH:MM:SS' (e.g. li.createtime > '2025-11-29 11:05:24.248')",
+      "Selected Columns: pi.detail, pi.token, pi.createtime AS pi_createtime, pmtl.name AS paymentmethod, acipmtl.name AS acipaymentmethod, li.bankaccountnumber, li.maskedccnumber, li.createtime, psrc.name AS sourcename, li.paymentinstrument, li.amountdue, li.amountpaid",
+      "Order By: li.createtime DESC"
+    ],
+    "sql": "SELECT pi.detail, pi.token, pi.createtime AS pi_createtime, pmtl.name AS paymentmethod, acipmtl.name AS acipaymentmethod, li.bankaccountnumber, li.maskedccnumber, li.createtime, psrc.name AS sourcename, li.paymentinstrument, li.amountdue, li.amountpaid FROM bcx_lockboxlineitem_ext li LEFT JOIN bctl_acipaymentmethod_sp acipmtl ON acipmtl.id = li.acipaymentmethod LEFT JOIN bctl_paymentmethod pmtl ON pmtl.id = li.paymentmethod LEFT JOIN bctl_paymentsource_ext psrc ON psrc.id = li.sourcesystem LEFT JOIN bc_paymentinstrument pi ON pi.id = li.paymentinstrument WHERE li.createtime > '2025-11-29 11:05:24.248' AND li.sourcesystem = 10003 ORDER BY li.createtime DESC LIMIT 50;",
+    "explanation": "Retrieves Guest Pay payments processed via ACI Speedpay (sourcesystem = 10003) from bcx_lockboxlineitem_ext joined with bc_paymentinstrument (for token and instrument details), bctl_acipaymentmethod_sp, bctl_paymentmethod, and bctl_paymentsource_ext."
+  },
+  {
+    "id": "bc-typelist-account-types-17",
+    "suite": "bc",
+    "prompt": "Show all account types",
+    "variations": [
+      "Show all account types",
+      "what are the account types",
+      "list account types",
+      "show bctl_accounttype",
+      "account types lookup"
+    ],
+    "domain_rules": [
+      "Typelist Table: bctl_accounttype",
+      "Valid Typecodes: insured, payer, ListBill, collectionagency",
+      "Default sorting: priority ASC, id ASC"
+    ],
+    "sql": "SELECT id, typecode, name, description, priority, retired FROM bctl_accounttype ORDER BY priority ASC, id ASC;",
+    "explanation": "Retrieves all valid account type definitions and codes from Guidewire typelist bctl_accounttype (e.g. insured, payer, list bill, collection agency)."
+  },
+  {
+    "id": "bc-typelist-activity-status-18",
+    "suite": "bc",
+    "prompt": "Show all activity statuses",
+    "variations": [
+      "Show all activity statuses",
+      "what are the activity statuses",
+      "list activity statuses",
+      "show bctl_activitystatus",
+      "activity status lookup"
+    ],
+    "domain_rules": [
+      "Typelist Table: bctl_activitystatus",
+      "Valid Typecodes: open, skipped, complete, canceled, obsolete",
+      "Default sorting: priority ASC, id ASC"
+    ],
+    "sql": "SELECT id, typecode, name, description, priority, retired FROM bctl_activitystatus ORDER BY priority ASC, id ASC;",
+    "explanation": "Retrieves all valid activity status codes from Guidewire typelist bctl_activitystatus (open, skipped, complete, canceled, obsolete)."
+  },
+  {
+    "id": "bc-typelist-autodraft-disable-19",
+    "suite": "bc",
+    "prompt": "Show autodraft disable codes",
+    "variations": [
+      "Show autodraft disable codes",
+      "what are autodraft disable codes",
+      "list autodraft disable codes",
+      "show bctl_autodraftdisablecode",
+      "auto draft disable reasons"
+    ],
+    "domain_rules": [
+      "Typelist Table: bctl_autodraftdisablecode",
+      "Valid Typecodes: Disabled (Disabled by customer), DownPayment (Down payment increased), MortgageEscrow (Policy premium is escrowed)",
+      "Default sorting: id ASC"
+    ],
+    "sql": "SELECT id, typecode, name, description, priority, retired FROM bctl_autodraftdisablecode ORDER BY id ASC;",
+    "explanation": "Retrieves all autodraft / autopay disable reasons from Guidewire typelist bctl_autodraftdisablecode."
+  },
+  {
+    "id": "bc-open-activities-with-status-20",
+    "suite": "bc",
+    "prompt": "Show open activities",
+    "variations": [
+      "Show open activities",
+      "activities where status is open",
+      "list open activities with subject and target date",
+      "find activities with open status",
+      "show activities that are open"
+    ],
+    "domain_rules": [
+      "Activity Table: bc_activity (act)",
+      "Typelist Join: JOIN bctl_activitystatus s ON act.status = s.id",
+      "Filter: s.typecode = 'open'",
+      "Order By: act.targetdate ASC"
+    ],
+    "sql": "SELECT act.id, act.subject, act.targetdate, s.name AS activity_status, act.description FROM bc_activity act JOIN bctl_activitystatus s ON act.status = s.id WHERE s.typecode = 'open' ORDER BY act.targetdate ASC LIMIT 25;",
+    "explanation": "Retrieves open activities from bc_activity joined with bctl_activitystatus typelist to resolve the status code."
+  },
+  {
+    "id": "bc-typelist-cancellation-type-21",
+    "suite": "bc",
+    "prompt": "Show cancellation types",
+    "variations": [
+      "Show cancellation types",
+      "what are the cancellation types",
+      "list policy cancellation types",
+      "show bctl_cancellationtype"
+    ],
+    "domain_rules": [
+      "Typelist Table: bctl_cancellationtype",
+      "Valid Typecodes: flat (Flat), prorata (Pro rata), shortrate (Short rate)",
+      "Default sorting: id ASC"
+    ],
+    "sql": "SELECT id, typecode, name, description, priority, retired FROM bctl_cancellationtype ORDER BY id ASC;",
+    "explanation": "Retrieves Guidewire policy cancellation calculation types from bctl_cancellationtype (flat, pro rata, short rate)."
+  },
+  {
+    "id": "bc-typelist-catastrophe-status-22",
+    "suite": "bc",
+    "prompt": "Show catastrophe statuses",
+    "variations": [
+      "Show catastrophe statuses",
+      "what are catastrophe statuses",
+      "list catastrophe status values",
+      "show bctl_catastrophestatus_ext"
+    ],
+    "domain_rules": [
+      "Typelist Table: bctl_catastrophestatus_ext",
+      "Valid Typecodes: cancelled (Cancelled), open (Open), processed (Processed)",
+      "Default sorting: id ASC"
+    ],
+    "sql": "SELECT id, typecode, name, description, priority, retired FROM bctl_catastrophestatus_ext ORDER BY id ASC;",
+    "explanation": "Retrieves TWIA catastrophe event processing status codes from bctl_catastrophestatus_ext."
+  },
+  {
+    "id": "bc-typelist-billing-instruction-23",
+    "suite": "bc",
+    "prompt": "Show billing instructions",
+    "variations": [
+      "Show billing instructions",
+      "what are the billing instructions",
+      "list billing instructions",
+      "show bctl_billinginstruction"
+    ],
+    "domain_rules": [
+      "Typelist Table: bctl_billinginstruction",
+      "Valid Typecodes: Audit, Cancellation, PolicyChange, PremiumReport, Reinstatement, Renewal, Rewrite, etc.",
+      "Default sorting: id ASC"
+    ],
+    "sql": "SELECT id, typecode, name, description, priority, retired FROM bctl_billinginstruction ORDER BY id ASC;",
+    "explanation": "Retrieves billing instruction types (Audit, Cancellation, Renewal, PolicyChange, etc.) from Guidewire typelist bctl_billinginstruction."
+  }
+]
+
+
+
+
+
+
+
+

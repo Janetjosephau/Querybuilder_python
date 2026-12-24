@@ -1,0 +1,246 @@
+[
+  {
+    "id": "learned-1794022581739",
+    "canonical_prompt": "Find payments that are partially allocated. (compare Amount vs Amount distributed)",
+    "variations": [
+      "Find payments that are partially allocated. (compare Amount vs Amount distributed)"
+    ],
+    "sql": "SELECT DISTINCT\n  bmr.id,\n  a.accountnumber,\n  a.accountname,\n  bmr.amount AS payment_amount,\n  bd.netdistributedtoinvoiceitems AS amount_distributed,\n  (CAST(bmr.amount AS NUMERIC) - CAST(bd.netdistributedtoinvoiceitems AS NUMERIC)) AS unallocated_amount,\n  bd.distributeddate,\n  COALESCE(pm.name, 'Unknown') AS payment_method,\n  bmr.refnumber\nFROM bc_basemoneyreceived bmr\nJOIN bc_account a ON bmr.accountid = a.id\nJOIN bc_basedist bd ON bmr.basedistid = bd.id\nLEFT JOIN bc_paymentinstrument pi ON bmr.paymentinstrumentid = pi.id\nLEFT JOIN bctl_paymentmethod pm ON pi.paymentmethod = pm.id\nWHERE CAST(bmr.amount AS NUMERIC) > CAST(bd.netdistributedtoinvoiceitems AS NUMERIC)\nORDER BY (CAST(bmr.amount AS NUMERIC) - CAST(bd.netdistributedtoinvoiceitems AS NUMERIC)) DESC\nLIMIT 10",
+    "explanation": "Retrieves payments that are partially allocated (comparing payment amount against net distributed to invoice items) from bc_basemoneyreceived joined with bc_basedist.",
+    "suite": "bc",
+    "learned_at": "2026-11-07T03:36:21.739787+00:00",
+    "execution_count": 1,
+    "success_count": 1,
+    "auto_healed": false
+  },
+  {
+    "id": "learned-1794248171965",
+    "canonical_prompt": "give me payment request  with message in Integration message column",
+    "variations": [
+      "give me payment request  with message in Integration message column"
+    ],
+    "sql": "SELECT DISTINCT\n  pr.id AS payment_request_id,\n  ba.accountnumber,\n  ba.accountname,\n  pr.amount,\n  prs.name AS status,\n  COALESCE(pr.errormessage_ext, pr.errormessage_ext) AS integration_message,\n  pr.createtime AS creation_date,\n  pr.requestdate,\n  pr.draftdate,\n  pr.duedate\nFROM bc_paymentrequest pr\nJOIN bctl_paymentrequeststatus prs ON prs.id = pr.status\nJOIN bc_account ba ON ba.id = pr.accountid\nLEFT JOIN bc_invoice i ON i.id = pr.invoiceid\nWHERE prs.name = 'Requested'\n  AND ((pr.errormessage_ext IS NOT NULL AND TRIM(pr.errormessage_ext) != '') OR (pr.errormessage_ext IS NOT NULL AND TRIM(pr.errormessage_ext) != ''))\nORDER BY pr.requestdate DESC\nLIMIT 10",
+    "explanation": "Retrieves payment requests (with status 'Requested', with an error message in Integration Message) from bc_paymentrequest joined with bctl_paymentrequeststatus, bc_account, and bc_invoice. [Autonomously Repaired: SQL Execution Error: Binder Error: Table \"pr\" does not have a column named \"integrationmessage_ext\"]",
+    "suite": "bc",
+    "learned_at": "2026-11-09T18:16:11.965654+00:00",
+    "execution_count": 1,
+    "success_count": 1,
+    "auto_healed": true
+  },
+  {
+    "id": "learned-1794249511995",
+    "canonical_prompt": "Find all payment requests with Created status created in the last 2 days sorted by creation date in descending order.",
+    "variations": [
+      "Find all payment requests with Created status created in the last 2 days sorted by creation date in descending order."
+    ],
+    "sql": "SELECT DISTINCT\n  pr.id AS payment_request_id,\n  ba.accountnumber,\n  ba.accountname,\n  pr.amount,\n  prs.name AS status,\n  pr.createtime AS creation_date,\n  pr.requestdate,\n  pr.draftdate,\n  pr.duedate\nFROM bc_paymentrequest pr\nLEFT JOIN bctl_paymentrequeststatus prs ON prs.id = pr.status\nLEFT JOIN bc_account ba ON ba.id = pr.accountid\nLEFT JOIN bc_invoice i ON i.id = pr.invoiceid\nWHERE (LOWER(prs.name) = 'created' OR LOWER(prs.typecode) = 'created' OR pr.status = 3)\n  AND (CAST(i.eventdate AS DATE) >= CURRENT_DATE - INTERVAL '2' DAY OR CAST(pr.createtime AS DATE) >= CURRENT_DATE - INTERVAL '2' DAY OR CAST(pr.requestdate AS DATE) >= CURRENT_DATE - INTERVAL '2' DAY)\nORDER BY pr.createtime DESC\nLIMIT 10",
+    "explanation": "Retrieves payment requests (with status 'Created', created in the last 2 days) from bc_paymentrequest joined with bctl_paymentrequeststatus, bc_account, and bc_invoice.",
+    "suite": "bc",
+    "learned_at": "2026-11-09T18:38:31.995283+00:00",
+    "execution_count": 1,
+    "success_count": 1,
+    "auto_healed": false
+  },
+  {
+    "id": "learned-1794249592412",
+    "canonical_prompt": "Find all payment requests with Requested status.",
+    "variations": [
+      "Find all payment requests with Requested status."
+    ],
+    "sql": "SELECT DISTINCT\n  pr.id AS payment_request_id,\n  ba.accountnumber,\n  ba.accountname,\n  pr.amount,\n  prs.name AS status,\n  pr.createtime AS creation_date,\n  pr.requestdate,\n  pr.draftdate,\n  pr.duedate\nFROM bc_paymentrequest pr\nJOIN bctl_paymentrequeststatus prs ON prs.id = pr.status\nJOIN bc_account ba ON ba.id = pr.accountid\nLEFT JOIN bc_invoice i ON i.id = pr.invoiceid\nWHERE prs.name = 'Requested'\nORDER BY pr.requestdate DESC\nLIMIT 10",
+    "explanation": "Retrieves payment requests (with status 'Requested') from bc_paymentrequest joined with bctl_paymentrequeststatus, bc_account, and bc_invoice.",
+    "suite": "bc",
+    "learned_at": "2026-11-09T18:39:52.412437+00:00",
+    "execution_count": 1,
+    "success_count": 1,
+    "auto_healed": false
+  },
+  {
+    "id": "learned-1794252250708",
+    "canonical_prompt": "Show all payment requests with an amount greater than $15,000.",
+    "variations": [
+      "Show all payment requests with an amount greater than $15,000."
+    ],
+    "sql": "SELECT DISTINCT\n  pr.id AS payment_request_id,\n  ba.accountnumber,\n  ba.accountname,\n  pr.amount,\n  prs.name AS status,\n  pr.createtime AS creation_date,\n  pr.requestdate,\n  pr.draftdate,\n  pr.duedate\nFROM bc_paymentrequest pr\nLEFT JOIN bctl_paymentrequeststatus prs ON prs.id = pr.status\nLEFT JOIN bc_account ba ON ba.id = pr.accountid\nLEFT JOIN bc_invoice i ON i.id = pr.invoiceid\nWHERE pr.amount > 15000\nORDER BY pr.amount DESC\nLIMIT 10",
+    "explanation": "Retrieves payment requests with amount > ,000 from bc_paymentrequest joined with bc_account, bctl_paymentrequeststatus, and bc_invoice.",
+    "suite": "bc",
+    "learned_at": "2026-11-09T19:24:10.708030+00:00",
+    "execution_count": 1,
+    "success_count": 1,
+    "auto_healed": false
+  },
+  {
+    "id": "learned-1794260069535",
+    "canonical_prompt": "Show payment requests created today.",
+    "variations": [
+      "Show payment requests created today."
+    ],
+    "sql": "SELECT DISTINCT\n  pr.id AS payment_request_id,\n  ba.accountnumber,\n  ba.accountname,\n  pr.amount,\n  prs.name AS status,\n  pr.createtime AS creation_date,\n  pr.requestdate,\n  pr.draftdate,\n  pr.duedate\nFROM bc_paymentrequest pr\nLEFT JOIN bctl_paymentrequeststatus prs ON prs.id = pr.status\nLEFT JOIN bc_account ba ON ba.id = pr.accountid\nLEFT JOIN bc_invoice i ON i.id = pr.invoiceid\nWHERE (pr.createtime >= CURRENT_DATE OR pr.requestdate >= CURRENT_DATE)\nORDER BY pr.requestdate DESC\nLIMIT 10",
+    "explanation": "Retrieves payment requests (created today) from bc_paymentrequest joined with bctl_paymentrequeststatus, bc_account, and bc_invoice.",
+    "suite": "bc",
+    "learned_at": "2026-11-09T21:34:29.535586+00:00",
+    "execution_count": 1,
+    "success_count": 1,
+    "auto_healed": false
+  },
+  {
+    "id": "learned-1794267511684",
+    "canonical_prompt": "show payment request created on 11/09/2026",
+    "variations": [
+      "show payment request created on 11/09/2026"
+    ],
+    "sql": "SELECT DISTINCT\n  pr.id AS payment_request_id,\n  ba.accountnumber,\n  ba.accountname,\n  pr.amount,\n  prs.name AS status,\n  pr.createtime AS creation_date,\n  pr.requestdate,\n  pr.draftdate,\n  pr.duedate\nFROM bc_paymentrequest pr\nLEFT JOIN bctl_paymentrequeststatus prs ON prs.id = pr.status\nLEFT JOIN bc_account ba ON ba.id = pr.accountid\nLEFT JOIN bc_invoice i ON i.id = pr.invoiceid\nWHERE CAST(pr.createtime AS DATE) = DATE '2026-11-09'\nORDER BY pr.requestdate DESC\nLIMIT 10",
+    "explanation": "Retrieves payment requests created on 2026-11-09 from bc_paymentrequest joined with bc_account and bctl_paymentrequeststatus.",
+    "suite": "bc",
+    "learned_at": "2026-11-09T23:38:31.684797+00:00",
+    "execution_count": 1,
+    "success_count": 1,
+    "auto_healed": false
+  },
+  {
+    "id": "learned-1794267576286",
+    "canonical_prompt": "Show all payment requests with an amount greater than $15,000.",
+    "variations": [
+      "Show all payment requests with an amount greater than $15,000."
+    ],
+    "sql": "SELECT DISTINCT\n  pr.id AS payment_request_id,\n  ba.accountnumber,\n  ba.accountname,\n  pr.amount,\n  prs.name AS status,\n  pr.createtime AS creation_date,\n  pr.requestdate,\n  pr.draftdate,\n  pr.duedate\nFROM bc_paymentrequest pr\nLEFT JOIN bctl_paymentrequeststatus prs ON prs.id = pr.status\nLEFT JOIN bc_account ba ON ba.id = pr.accountid\nLEFT JOIN bc_invoice i ON i.id = pr.invoiceid\nWHERE pr.amount > 15000\nORDER BY pr.amount DESC\nLIMIT 10",
+    "explanation": "Retrieves payment requests with amount > ,000 from bc_paymentrequest joined with bc_account, bctl_paymentrequeststatus, and bc_invoice.",
+    "suite": "bc",
+    "learned_at": "2026-11-09T23:39:36.286124+00:00",
+    "execution_count": 1,
+    "success_count": 1,
+    "auto_healed": false
+  },
+  {
+    "id": "learned-golden-autopay-reference",
+    "canonical_prompt": "find policy with Autopay with payment plan",
+    "variations": [
+      "find policy with Autopay with payment plan",
+      "find policies with Autopay and payment plan",
+      "show policies enrolled in autopay with payment plan",
+      "find policy with auto pay = no with payment plan"
+    ],
+    "sql": "SELECT DISTINCT\n  pp.policynumber,\n  ba.accountnumber,\n  pp.policypereffdate AS effective_date,\n  pp.policyperexpirdate AS expiration_date,\n  pln.name AS payment_plan,\n  invoice.invoicenumber\nFROM bc_invoicestream inv\nJOIN bc_policy bp ON inv.policyid = bp.id\nJOIN bc_policyperiod pp ON bp.id = pp.policyid\nJOIN bc_account ba ON bp.accountid = ba.id\nLEFT JOIN bc_invoice invoice ON ba.id = invoice.accountid\nLEFT JOIN bc_plan pln ON pp.paymentplanid = pln.id\nWHERE inv.overridingpaymentinstrumentid IS NOT NULL\nORDER BY pp.policyperexpirdate DESC\nLIMIT 20",
+    "explanation": "Golden reference query: Retrieves distinct policies with AutoPay enabled on their invoice stream (inv.overridingpaymentinstrumentid IS NOT NULL) joined with bc_policy, bc_policyperiod, bc_account, bc_invoice, and bc_plan.",
+    "suite": "bc",
+    "learned_at": "2026-11-09T23:42:00.000000+00:00",
+    "execution_count": 1,
+    "success_count": 1,
+    "auto_healed": false
+  },
+  {
+    "id": "learned-1794268145548",
+    "canonical_prompt": "show me payment request created on 2026-11-09",
+    "variations": [
+      "show me payment request created on 2026-11-09"
+    ],
+    "sql": "SELECT DISTINCT\n  pr.id AS payment_request_id,\n  ba.accountnumber,\n  ba.accountname,\n  pr.amount,\n  prs.name AS status,\n  pr.createtime AS creation_date,\n  pr.requestdate,\n  pr.draftdate,\n  pr.duedate\nFROM bc_paymentrequest pr\nLEFT JOIN bctl_paymentrequeststatus prs ON prs.id = pr.status\nLEFT JOIN bc_account ba ON ba.id = pr.accountid\nLEFT JOIN bc_invoice i ON i.id = pr.invoiceid\nWHERE prs.name = 'Requested'\n  AND CAST(pr.createtime AS DATE) = DATE '2026-11-09'\nORDER BY pr.requestdate DESC\nLIMIT 10",
+    "explanation": "Retrieves payment requests (with status 'Requested', created on 2026-11-09) from bc_paymentrequest joined with bctl_paymentrequeststatus, bc_account, and bc_invoice.",
+    "suite": "bc",
+    "learned_at": "2026-11-09T23:49:05.548922+00:00",
+    "execution_count": 1,
+    "success_count": 1,
+    "auto_healed": false
+  },
+  {
+    "id": "learned-1794268191256",
+    "canonical_prompt": "Show payment requests with Drafted status without Confirmation number",
+    "variations": [
+      "Show payment requests with Drafted status without Confirmation number"
+    ],
+    "sql": "SELECT DISTINCT\n  pr.id AS payment_request_id,\n  ba.accountnumber,\n  ba.accountname,\n  pr.amount,\n  prs.name AS status,\n  pr.confirmationnumber_ext AS confirmation_number,\n  pr.createtime AS creation_date,\n  pr.requestdate,\n  pr.draftdate,\n  pr.duedate\nFROM bc_paymentrequest pr\nLEFT JOIN bctl_paymentrequeststatus prs ON prs.id = pr.status\nLEFT JOIN bc_account ba ON ba.id = pr.accountid\nLEFT JOIN bc_invoice i ON i.id = pr.invoiceid\nWHERE prs.name = 'Drafted'\n  AND (pr.confirmationnumber_ext IS NULL OR TRIM(pr.confirmationnumber_ext) = '' OR LOWER(pr.confirmationnumber_ext) = 'none')\nORDER BY pr.requestdate DESC\nLIMIT 10",
+    "explanation": "Retrieves payment requests (with status 'Drafted', without a confirmation number) from bc_paymentrequest joined with bctl_paymentrequeststatus, bc_account, and bc_invoice.",
+    "suite": "bc",
+    "learned_at": "2026-11-09T23:49:51.256684+00:00",
+    "execution_count": 1,
+    "success_count": 1,
+    "auto_healed": false
+  },
+  {
+    "id": "learned-1794268290085",
+    "canonical_prompt": "Show payment requests created today.",
+    "variations": [
+      "Show payment requests created today."
+    ],
+    "sql": "SELECT DISTINCT\n  pr.id AS payment_request_id,\n  ba.accountnumber,\n  ba.accountname,\n  pr.amount,\n  prs.name AS status,\n  pr.createtime AS creation_date,\n  pr.requestdate,\n  pr.draftdate,\n  pr.duedate\nFROM bc_paymentrequest pr\nLEFT JOIN bctl_paymentrequeststatus prs ON prs.id = pr.status\nLEFT JOIN bc_account ba ON ba.id = pr.accountid\nLEFT JOIN bc_invoice i ON i.id = pr.invoiceid\nWHERE prs.name = 'Created'\n  AND (CAST(i.eventdate AS DATE) = CURRENT_DATE OR CAST(pr.createtime AS DATE) = CURRENT_DATE OR CAST(pr.requestdate AS DATE) = CURRENT_DATE OR CAST(pr.statusdate AS DATE) = CURRENT_DATE)\nORDER BY pr.requestdate DESC\nLIMIT 10",
+    "explanation": "Retrieves payment requests (in Created status for invoices billed today) from bc_paymentrequest joined with bctl_paymentrequeststatus, bc_account, and bc_invoice.",
+    "suite": "bc",
+    "learned_at": "2026-11-09T23:51:30.085979+00:00",
+    "execution_count": 1,
+    "success_count": 1,
+    "auto_healed": false
+  },
+  {
+    "id": "learned-1794280053970",
+    "canonical_prompt": "show policy with autopay enabled",
+    "variations": [
+      "show policy with autopay enabled",
+      "show policy with Autopay enabled and PR will draft tomorrow",
+      "show policy with Autopay enabled and PR will draft  on 12/4 /2026"
+    ],
+    "sql": "SELECT DISTINCT \n  pp.policynumber,\n  ba.accountnumber,\n  pp.policypereffdate AS effective_date,\n  pp.policyperexpirdate AS expiration_date,\n  pln.name AS payment_plan,\n  invoice.invoicenumber\nFROM bc_invoicestream inv\nJOIN bc_policy bp ON inv.policyid = bp.id\nJOIN bc_policyperiod pp ON bp.id = pp.policyid\nJOIN bc_account ba ON bp.accountid = ba.id\nLEFT JOIN bc_invoice invoice ON ba.id = invoice.accountid\nLEFT JOIN bc_plan pln ON pp.paymentplanid = pln.id\nWHERE inv.overridingpaymentinstrumentid IS NOT NULL\n  \n  AND pp.policyperexpirdate > CURRENT_DATE\nORDER BY pp.policyperexpirdate DESC\nLIMIT 10",
+    "explanation": "Retrieves active TWIA & TFPA policies with autopay enabled for autopay/auto-draft (inv.overridingpaymentinstrumentid inv.overridingpaymentinstrumentid IS NOT NULL) joined with bc_policy, bc_policyperiod, bc_account, bc_invoice, and bc_plan.",
+    "suite": "bc",
+    "learned_at": "2026-11-10T03:07:33.970133+00:00",
+    "execution_count": 1,
+    "success_count": 3,
+    "auto_healed": false,
+    "last_used": "2026-12-03T17:41:40.025516+00:00"
+  },
+  {
+    "id": "learned-1796747303646",
+    "canonical_prompt": "give me tfpa policy number with 10 pay which has billed invoice",
+    "variations": [
+      "give me tfpa policy number with 10 pay which has billed invoice"
+    ],
+    "sql": "SELECT DISTINCT\n  pp.policynumber,\n  i.invoicenumber,\n  a.accountnumber,\n  a.accountname,\n  pln.name AS payment_plan,\n  btp.typecode AS plan_subtype,\n  per.name AS billing_periodicity,\n  i.eventdate AS bill_date,\n  i.paymentduedate AS duedate,\n  i.amount AS billed_amount,\n  i.amountdue AS past_due_balance,\n  ist.name AS status\nFROM bc_invoice i\nJOIN bctl_invoicestatus ist ON ist.id = i.status\nJOIN bc_account a ON i.accountid = a.id\nJOIN bc_policy bp ON bp.accountid = a.id\nJOIN bc_policyperiod pp ON pp.policyid = bp.id\nLEFT JOIN bc_plan pln ON pp.paymentplanid = pln.id\nLEFT JOIN bctl_plan btp ON pln.subtype = btp.id\nLEFT JOIN bctl_periodicity per ON pln.periodicity = per.id\nWHERE (LOWER(ist.name) = 'billed' OR LOWER(ist.typecode) = 'billed')\n  AND (pp.policynumber LIKE 'TF%' OR pp.policynumber LIKE 'FP%')\n  AND pln.name = '10 Pay'\nORDER BY past_due_balance DESC\nLIMIT 10",
+    "explanation": "Retrieves policies and invoices in 'Billed' status for TFPA on a 10 Pay payment plan from bc_invoice joined with bctl_invoicestatus, bc_account, bc_policy, and bc_policyperiod.",
+    "suite": "bc",
+    "learned_at": "2026-12-08T16:28:23.646718+00:00",
+    "execution_count": 1,
+    "success_count": 1,
+    "auto_healed": false
+  },
+  {
+    "id": "learned-1796773458598",
+    "canonical_prompt": "Find  TFPA policies  that are 60 days from expiry",
+    "variations": [
+      "Find  TFPA policies  that are 60 days from expiry"
+    ],
+    "sql": "SELECT \n  pp.policynumber, \n  a.accountnumber, \n  a.accountname, \n  pp.policypereffdate AS effective_date, \n  pp.policyperexpirdate AS expiration_date, \n  (CAST(pp.policyperexpirdate AS DATE) - INTERVAL '60' DAY) AS renewal_start_date, \n  (CAST(pp.policyperexpirdate AS DATE) - INTERVAL '35' DAY) AS offer_submitted_date, \n  CASE WHEN inv.overridingpaymentinstrumentid IS NOT NULL THEN 'AutoPay Enrolled - Auto Renews Effective' ELSE 'No AutoPay - Stays in Renewing Status' END AS renewal_outcome \nFROM bc_policyperiod pp \nJOIN bc_policy bp ON pp.policyid = bp.id \nJOIN bc_account a ON bp.accountid = a.id \nLEFT JOIN bc_invoicestream inv ON inv.policyid = bp.id \nWHERE pp.policyperexpirdate >= CURRENT_DATE \nORDER BY pp.policyperexpirdate ASC \nLIMIT 10",
+    "explanation": "Calculates Guidewire renewal timeline milestones (60 days prior renewal start, 35 days prior offer submitted) and autopay outcome.",
+    "suite": "bc",
+    "learned_at": "2026-12-08T23:44:18.598782+00:00",
+    "execution_count": 1,
+    "success_count": 1,
+    "auto_healed": false
+  },
+  {
+    "id": "learned-1796789145150",
+    "canonical_prompt": "policy that got cancelled last month",
+    "variations": [
+      "policy that got cancelled last month"
+    ],
+    "sql": "SELECT DISTINCT\n  pp.policynumber,\n  pp.termnumber,\n  a.accountnumber,\n  a.accountname,\n  bi.modificationdate AS cancellation_date,\n  ct.name AS cancellation_type,\n  COALESCE(bi.cancellationreason, pp.cancelreason) AS cancel_reason,\n  pp.policypereffdate,\n  pp.policyperexpirdate\nFROM bc_billinginstruction bi\nJOIN bctl_billinginstruction bis ON bis.id = bi.subtype\nJOIN bc_policyperiod pp ON pp.id = bi.associatedpolicyperiodid\nJOIN bc_policy bp ON pp.policyid = bp.id\nLEFT JOIN bc_account a ON bp.accountid = a.id\nLEFT JOIN bctl_cancellationtype ct ON ct.id = bi.cancellationtype\nWHERE LOWER(CAST(pp.cancelstatus AS VARCHAR)) IN ('1', 'canceled', 'cancelled')\n  AND (LOWER(bis.typecode) = 'cancellation' OR bi.subtype = 6)\n  AND CAST(bi.modificationdate AS DATE) >= DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '1' MONTH\n  AND CAST(bi.modificationdate AS DATE) < DATE_TRUNC('month', CURRENT_DATE)\nORDER BY bi.modificationdate DESC\nLIMIT 10",
+    "explanation": "Retrieves canceled policies last month using Cancellation billing instructions (bc_billinginstruction) joined with bc_policyperiod, bc_policy, bc_account, and bctl_cancellationtype.",
+    "suite": "bc",
+    "learned_at": "2026-12-09T04:05:45.150042+00:00",
+    "execution_count": 1,
+    "success_count": 1,
+    "auto_healed": false
+  },
+  {
+    "id": "learned-1797628548666",
+    "canonical_prompt": "give me  twia commericial policy which is 60 days from  expiry date",
+    "variations": [
+      "give me  twia commericial policy which is 60 days from  expiry date"
+    ],
+    "sql": "SELECT \n  pp.policynumber, \n  pp.termnumber, \n  a.accountnumber, \n  a.accountname, \n  uw.name AS uw_company, \n  lob.name AS line_of_business, \n  pp.policypereffdate, \n  pp.policyperexpirdate, \n  pcs.name AS cancel_status, \n  cls.name AS closure_status \nFROM bc_policyperiod pp \nJOIN bc_policy bp ON pp.policyid = bp.id \nLEFT JOIN bc_account a ON bp.accountid = a.id\nJOIN bctl_policycancelstatus pcs ON pcs.id = pp.cancelstatus\nJOIN bctl_policyclosurestatus cls ON cls.id = pp.closurestatus\nJOIN bctl_uwcompany uw ON pp.uwcompany = uw.id\nLEFT JOIN bctl_lobcode lob ON bp.lobcode = lob.id \nWHERE pp.retired = 0\n  AND LOWER(pcs.typecode) = 'open'\n  AND LOWER(cls.typecode) IN ('open', 'openlocked')\n  AND pp.termconfirmed = true\n  AND CAST(pp.policyperexpirdate AS DATE) = CURRENT_DATE + INTERVAL '60' DAY\n  AND (LOWER(uw.name) LIKE '%windstorm%' OR LOWER(uw.description) LIKE '%twia%' OR uw.typecode = '2001_00001')\n  AND (LOWER(lob.name) LIKE '%commercial%' OR LOWER(lob.typecode) LIKE '%commercial%')\nORDER BY pp.policyperexpirdate ASC \nLIMIT 10",
+    "explanation": "Retrieves active/open policy periods (Commercial TWIA expiring in 60 days (exactly 60 days from expiry)) from bc_policyperiod joined with bctl_policycancelstatus (Open) and bctl_policyclosurestatus (Open/Open Locked).",
+    "suite": "bc",
+    "learned_at": "2026-12-18T21:15:48.666436+00:00",
+    "execution_count": 1,
+    "success_count": 1,
+    "auto_healed": false
+  }
+]
