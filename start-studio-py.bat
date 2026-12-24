@@ -8,12 +8,17 @@ echo   NPI / PII Dynamic Data Masking: Active
 echo   Local Ollama Text-to-SQL: Active (127.0.0.1:11434)
 echo ==========================================================
 
-:: 1. Verify Python Installation
+:: 1. Verify Python Installation & Backend Dependencies
 python --version >nul 2>&1
 if errorlevel 1 (
     echo [ERROR] Python is not found in PATH. Please ensure Python is installed and added to PATH.
     pause
     exit /b 1
+)
+echo [Setup] Checking Python backend dependencies...
+python -m pip install -r "%~dp0backend\requirements.txt" --quiet
+if errorlevel 1 (
+    echo [WARNING] Could not auto-install some Python packages. Continuing startup...
 )
 
 :: 2. Verify or Install Frontend Dependencies
