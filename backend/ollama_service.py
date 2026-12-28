@@ -1748,6 +1748,78 @@ LIMIT {limit};""",
             "suggestedChartType": "table"
         }
 
+    # 4.2e History Events (bc_history joined with bctl_history subtype, bctl_historyeventtype, bctl_historytype, bc_account, bc_policyperiod)
+    if 'history' in p and not any(k in p for k in ('typelist', 'typecode', 'history event type', 'history event types', 'history type', 'history types')):
+        explicit_h_dates = _parse_explicit_dates(p)
+        h_days_m = re.search(r'(\d+)\s*days?', p)
+        h_where = []
+        h_desc = "latest history events"
+
+        wants_policy_level = any(k in p for k in ('policy level', 'policy-level', 'policy history', 'policyhistory'))
+        wants_account_level = any(k in p for k in ('account level', 'account-level', 'account history', 'accounthistory'))
+        wants_producer_level = any(k in p for k in ('producer level', 'producer-level', 'producer history', 'producerhistory'))
+
+        if wants_policy_level:
+            h_where.append("LOWER(hs.typecode) = 'policyhistory'")
+            h_desc = "policy-level history events"
+        elif wants_account_level:
+            h_where.append("LOWER(hs.typecode) = 'accounthistory'")
+            h_desc = "account-level history events"
+        elif wants_producer_level:
+            h_where.append("LOWER(hs.typecode) = 'producerhistory'")
+            h_desc = "producer-level history events"
+
+        if len(explicit_h_dates) >= 2:
+            d1, d2 = explicit_h_dates[0], explicit_h_dates[1]
+            h_where.append(f"h.eventtimestamp >= TIMESTAMP '{d1} 00:00:00'")
+            h_where.append(f"h.eventtimestamp < DATE '{d2}' + INTERVAL '1' DAY")
+            h_desc += f" between {d1} and {d2}"
+        elif len(explicit_h_dates) == 1:
+            d1 = explicit_h_dates[0]
+            h_where.append(f"h.eventtimestamp >= TIMESTAMP '{d1} 00:00:00'")
+            h_where.append(f"h.eventtimestamp < DATE '{d1}' + INTERVAL '1' DAY")
+            h_desc += f" on {d1}"
+        elif 'today' in p:
+            h_where.append("h.eventtimestamp >= CURRENT_DATE")
+            h_where.append("h.eventtimestamp < CURRENT_DATE + INTERVAL '1' DAY")
+            h_desc += " added today"
+        elif 'yesterday' in p:
+            h_where.append("h.eventtimestamp >= CURRENT_DATE - INTERVAL '1' DAY")
+            h_where.append("h.eventtimestamp < CURRENT_DATE")
+            h_desc += " added yesterday"
+        elif h_days_m:
+            d_val = h_days_m.group(1)
+            h_where.append(f"h.eventtimestamp >= CURRENT_DATE - INTERVAL '{d_val}' DAY")
+            h_desc += f" from the last {d_val} days"
+
+        h_where_sql = ("\nWHERE " + "\n  AND ".join(h_where)) if h_where else ""
+        pp_join = "JOIN bc_policyperiod pp ON pp.id = h.policyperiodid" if wants_policy_level else "LEFT JOIN bc_policyperiod pp ON pp.id = h.policyperiodid"
+        return {
+            "sql": f"""SELECT
+  pp.policynumber,
+  pp.termnumber,
+  a.accountnumber,
+  hs.name AS history_level,
+  het.name AS event_type,
+  ht.name AS history_type,
+  h.eventtimestamp,
+  h.description,
+  h.refnumber,
+  h.amountext AS amount
+FROM bc_history h
+JOIN bctl_history hs ON hs.id = h.subtype
+{pp_join}
+LEFT JOIN bc_account a ON a.id = h.accountid
+LEFT JOIN bctl_historyeventtype het ON het.id = h.eventtype
+LEFT JOIN bctl_historytype ht ON ht.id = h.type{h_where_sql}
+ORDER BY h.eventtimestamp DESC
+LIMIT {limit};""",
+            "explanation": f"Retrieves {h_desc} from bc_history joined with bctl_history (subtype), bctl_historyeventtype, bctl_historytype, bc_policyperiod, and bc_account.",
+            "confidence": "high",
+            "insufficientInfo": None,
+            "suggestedChartType": "table"
+        }
+
     # 4.3 Payment Requests (Full Questionnaire Coverage: Questions 1 to 14)
     if 'payment request' in p or 'payment requests' in p or 'requestdate' in p or 'draftdate' in p:
         p_nums = re.sub(

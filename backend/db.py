@@ -442,6 +442,11 @@ def init_twia_billing_database() -> None:
         if not acc.get('updatetime'):
             acc['updatetime'] = ten_days_ago if acc['delinquencystatus'] == 1 else forty_five_days_ago
 
+    # Ensure curated bc_history rows have subtype populated (4=PolicyHistory, 1=AccountHistory) matching PostgreSQL
+    for hist in all_data.get('bc_history', []):
+        if not hist.get('subtype'):
+            hist['subtype'] = 4 if hist.get('policyperiodid') else 1
+
     # Ensure all 24 bctl_paymentmethod entries have a bc_paymentinstrument and bc_basemoneyreceived linked to a paid invoice
     payment_instruments = all_data.get('bc_paymentinstrument', [])
     money_received = all_data.get('bc_basemoneyreceived', [])
