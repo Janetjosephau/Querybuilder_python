@@ -84,8 +84,10 @@ def init_in_memory_db(data_map: Dict[str, List[Dict[str, Any]]], schema_tables: 
         t_clean = table_name.lower()
         cols = []
 
+        schema_col_types = {}
         if t_clean in schema_by_name:
             cols = [c['name'] for c in schema_by_name[t_clean].get('columns', [])]
+            schema_col_types = {c['name'].lower(): str(c.get('type', '')).lower() for c in schema_by_name[t_clean].get('columns', [])}
         elif rows:
             cols = list(rows[0].keys())
 
@@ -95,6 +97,8 @@ def init_in_memory_db(data_map: Dict[str, List[Dict[str, Any]]], schema_tables: 
         # Quote column names to handle reserved words (e.g. "order", "group", "year")
         def _col_type(c_name: str) -> str:
             c_l = c_name.lower()
+            if 'bool' in schema_col_types.get(c_l, ''):
+                return "BOOLEAN"
             if any(k in c_l for k in ('amount', 'balance', 'premium', 'total')):
                 return "DOUBLE"
             return "VARCHAR"
@@ -493,7 +497,10 @@ def init_twia_billing_database() -> None:
                 'accountnumber_ext': f"7700{10000000 + next_pi_id}",
                 'routingnumber_ext': '111000025',
                 'bankaccounttype_ext': 'Checking',
-                'description': f"TWIA Billing Instrument ({pm_name})"
+                'description': f"TWIA Billing Instrument ({pm_name})",
+                'retired': 0,
+                'active_ext': True,
+                'onetimeuse_ext': False
             })
             money_received.append({
                 'id': next_mr_id,

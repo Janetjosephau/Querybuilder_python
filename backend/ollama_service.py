@@ -1549,8 +1549,8 @@ LIMIT {limit};""",
                     ])
                     where_conds.extend([
                         "LOWER(pm.typecode) != 'responsive'",
-                        "COALESCE(pi.active_ext, true) = true",
-                        "COALESCE(pi.onetimeuse_ext, false) = false",
+                        "(pi.active_ext IS NULL OR pi.active_ext = true)",
+                        "(pi.onetimeuse_ext IS NULL OR pi.onetimeuse_ext = false)",
                     ])
                     desc_parts.append("with AutoPay enabled")
 
@@ -1716,7 +1716,7 @@ LIMIT {limit};""",
         where_conds = [
             "cp.retired = 0",
             "pp.retired = 0",
-            "COALESCE(c.reversed, false) = false",
+            "(c.reversed IS NULL OR c.reversed = false)",
         ]
         charge_desc = "charges"
 
