@@ -353,17 +353,21 @@ def init_twia_billing_database() -> None:
 
     # Populate bc_invoicestream linked to bc_policy, bc_paymentinstrument, bctl_periodicity, and bctl_paymentmethod
     all_data['bc_invoicestream'] = [
-        {'id': 1, 'publicid': 'bc:is:1', 'policyid': 1, 'periodicity': 9, 'paymentmethod': 1, 'overridingpaymentinstrumentid': 1, 'currency': 10001, 'retired': 0},
-        {'id': 2, 'publicid': 'bc:is:2', 'policyid': 2, 'periodicity': 8, 'paymentmethod': 10006, 'overridingpaymentinstrumentid': 2, 'currency': 10001, 'retired': 0},
-        {'id': 3, 'publicid': 'bc:is:3', 'policyid': 3, 'periodicity': 6, 'paymentmethod': 10004, 'overridingpaymentinstrumentid': 3, 'currency': 10001, 'retired': 0},
-        {'id': 4, 'publicid': 'bc:is:4', 'policyid': 4, 'periodicity': 6, 'paymentmethod': 3, 'overridingpaymentinstrumentid': None, 'currency': 10001, 'retired': 0},
-        {'id': 5, 'publicid': 'bc:is:5', 'policyid': 5, 'periodicity': 9, 'paymentmethod': 10001, 'overridingpaymentinstrumentid': 4, 'currency': 10001, 'retired': 0},
-        {'id': 6, 'publicid': 'bc:is:6', 'policyid': 6, 'periodicity': 1, 'paymentmethod': 4, 'overridingpaymentinstrumentid': 5, 'currency': 10001, 'retired': 0},
-        {'id': 7, 'publicid': 'bc:is:7', 'policyid': 7, 'periodicity': 8, 'paymentmethod': 3, 'overridingpaymentinstrumentid': None, 'currency': 10001, 'retired': 0},
-        {'id': 8, 'publicid': 'bc:is:8', 'policyid': 8, 'periodicity': 1, 'paymentmethod': 10001, 'overridingpaymentinstrumentid': 4, 'currency': 10001, 'retired': 0},
-        {'id': 9, 'publicid': 'bc:is:9', 'policyid': 9, 'periodicity': 6, 'paymentmethod': 1, 'overridingpaymentinstrumentid': 1, 'currency': 10001, 'retired': 0},
-        {'id': 10, 'publicid': 'bc:is:10', 'policyid': 10, 'periodicity': 9, 'paymentmethod': 3, 'overridingpaymentinstrumentid': None, 'currency': 10001, 'retired': 0}
+        {'id': 1, 'publicid': 'bc:is:1', 'policyid': 1, 'periodicity': 9, 'paymentmethod': 1, 'overridingpaymentinstrumentid': 1, 'autodraftaddeddate_ext': forty_five_days_ago, 'currency': 10001, 'retired': 0},
+        {'id': 2, 'publicid': 'bc:is:2', 'policyid': 2, 'periodicity': 8, 'paymentmethod': 10006, 'overridingpaymentinstrumentid': 2, 'autodraftaddeddate_ext': forty_five_days_ago, 'currency': 10001, 'retired': 0},
+        {'id': 3, 'publicid': 'bc:is:3', 'policyid': 3, 'periodicity': 6, 'paymentmethod': 10004, 'overridingpaymentinstrumentid': 3, 'autodraftaddeddate_ext': twenty_days_ago, 'currency': 10001, 'retired': 0},
+        {'id': 4, 'publicid': 'bc:is:4', 'policyid': 4, 'periodicity': 6, 'paymentmethod': 3, 'overridingpaymentinstrumentid': None, 'autodraftaddeddate_ext': None, 'currency': 10001, 'retired': 0},
+        {'id': 5, 'publicid': 'bc:is:5', 'policyid': 5, 'periodicity': 9, 'paymentmethod': 10001, 'overridingpaymentinstrumentid': 4, 'autodraftaddeddate_ext': twenty_days_ago, 'currency': 10001, 'retired': 0},
+        {'id': 6, 'publicid': 'bc:is:6', 'policyid': 6, 'periodicity': 1, 'paymentmethod': 4, 'overridingpaymentinstrumentid': 5, 'autodraftaddeddate_ext': ten_days_ago, 'currency': 10001, 'retired': 0},
+        {'id': 7, 'publicid': 'bc:is:7', 'policyid': 7, 'periodicity': 8, 'paymentmethod': 3, 'overridingpaymentinstrumentid': None, 'autodraftaddeddate_ext': None, 'currency': 10001, 'retired': 0},
+        {'id': 8, 'publicid': 'bc:is:8', 'policyid': 8, 'periodicity': 1, 'paymentmethod': 10001, 'overridingpaymentinstrumentid': 4, 'autodraftaddeddate_ext': ten_days_ago, 'currency': 10001, 'retired': 0},
+        {'id': 9, 'publicid': 'bc:is:9', 'policyid': 9, 'periodicity': 6, 'paymentmethod': 1, 'overridingpaymentinstrumentid': 1, 'autodraftaddeddate_ext': ten_days_ago, 'currency': 10001, 'retired': 0},
+        {'id': 10, 'publicid': 'bc:is:10', 'policyid': 10, 'periodicity': 9, 'paymentmethod': 3, 'overridingpaymentinstrumentid': None, 'autodraftaddeddate_ext': None, 'currency': 10001, 'retired': 0}
     ]
+    for pi in all_data.get('bc_paymentinstrument', []):
+        pi.setdefault('retired', 0)
+        pi.setdefault('active_ext', True)
+        pi.setdefault('onetimeuse_ext', False)
 
     # Populate bc_disbursement linked to bctl_disbursementstatus (1='Approved', 2='Awaiting Approval', 3='Reapplied', 4='Rejected', 5='Sent', 6='Voided')
     all_data['bc_disbursement'] = [

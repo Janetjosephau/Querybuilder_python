@@ -659,7 +659,7 @@ LIMIT 50;""",
                 }
 
     # 1. Autopay / Auto-Draft Policies
-    is_autopay = not any(k in p for k in ('renew', 'renewal', 'invoice', 'invoices', 'billed', 'code', 'codes', 'reason', 'reasons', 'typelist', 'lookup', 'payment request', 'payment requests', 'draft date', 'draftdate', 'requestdate')) and not re.search(r'\bpr\b', p) and (
+    is_autopay = not any(k in p for k in ('renew', 'renewal', 'expir', 'invoice', 'invoices', 'billed', 'code', 'codes', 'reason', 'reasons', 'typelist', 'lookup', 'payment request', 'payment requests', 'draft date', 'draftdate', 'requestdate')) and not re.search(r'\bpr\b', p) and (
         'autopay' in p or 'auto pay' in p or 'auto-pay' in p or 'autodraft' in p or 'auto draft' in p or
         ('draft' in p and any(k in p for k in ('policy', 'policies', 'payment plan')))
     )
@@ -1520,6 +1520,40 @@ LIMIT {limit};""",
                 where_conds.append("LOWER(pt.name) LIKE '%tenant%'")
                 desc_parts.insert(0, "Tenant")
 
+            # AutoPay / AutoDraft filter (Enabled vs Disabled/Not Enrolled)
+            mentions_autopay = any(k in p for k in ('autopay', 'auto pay', 'auto-pay', 'autodraft', 'auto draft', 'auto-draft'))
+            if mentions_autopay:
+                wants_no_autopay = any(k in p for k in (
+                    'no autopay', 'without autopay', 'not on autopay', 'not autopay', 'autopay disabled',
+                    'no auto pay', 'without auto pay', 'no autodraft', 'without autodraft', 'not enrolled', 'disabled'
+                ))
+                if wants_no_autopay:
+                    select_cols.append("COALESCE(pm.name, 'None / Manual') AS payment_method")
+                    extra_joins.extend([
+                        "LEFT JOIN bc_invoicestream inv ON inv.policyid = bp.id AND inv.retired = 0",
+                        "LEFT JOIN bc_paymentinstrument pi ON pi.id = inv.overridingpaymentinstrumentid AND pi.retired = 0",
+                        "LEFT JOIN bctl_paymentmethod pm ON pm.id = pi.paymentmethod",
+                    ])
+                    where_conds.append("(inv.overridingpaymentinstrumentid IS NULL OR LOWER(pm.typecode) = 'responsive' OR pi.active_ext = false)")
+                    desc_parts.append("without AutoPay enabled")
+                else:
+                    select_cols.extend([
+                        "pm.name AS payment_method",
+                        "pi.description AS autopay_instrument",
+                        "inv.autodraftaddeddate_ext AS autopay_added_date",
+                    ])
+                    extra_joins.extend([
+                        "JOIN bc_invoicestream inv ON inv.policyid = bp.id AND inv.retired = 0",
+                        "JOIN bc_paymentinstrument pi ON pi.id = inv.overridingpaymentinstrumentid AND pi.retired = 0",
+                        "JOIN bctl_paymentmethod pm ON pm.id = pi.paymentmethod",
+                    ])
+                    where_conds.extend([
+                        "LOWER(pm.typecode) != 'responsive'",
+                        "COALESCE(pi.active_ext, true) = true",
+                        "COALESCE(pi.onetimeuse_ext, false) = false",
+                    ])
+                    desc_parts.append("with AutoPay enabled")
+
             select_cols.extend([
                 "pp.policypereffdate",
                 "pp.policyperexpirdate",
@@ -1532,7 +1566,7 @@ LIMIT {limit};""",
             full_desc = " ".join(desc_parts)
 
             return {
-                "sql": f"""SELECT 
+                "sql": f"""SELECT DISTINCT 
   {select_sql} 
 FROM bc_policyperiod pp 
 JOIN bc_policy bp ON pp.policyid = bp.id 
