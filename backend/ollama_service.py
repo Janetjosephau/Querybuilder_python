@@ -58,10 +58,15 @@ async def get_available_models() -> Dict[str, Any]:
             if resp.status_code == 200:
                 data = resp.json()
                 models = [m["name"] for m in data.get("models", [])]
-                if not selected_model or selected_model == "qwen2.5-coder:7b":
+                if models and (not selected_model or selected_model not in models or selected_model == "qwen2.5-coder:7b"):
+                    exact_ci = next((m for m in models if selected_model and m.lower() == selected_model.lower()), None)
                     sqlcoder = next((m for m in models if "sqlcoder" in m.lower()), None)
-                    if sqlcoder:
+                    if exact_ci:
+                        selected_model = exact_ci
+                    elif sqlcoder:
                         selected_model = sqlcoder
+                    else:
+                        selected_model = models[0]
                 return {
                     "success": True,
                     "models": models,

@@ -11,8 +11,8 @@ import { PanelLeftClose, PanelLeftOpen, RefreshCw } from 'lucide-react';
 export default function App() {
   const [schema, setSchema] = useState(null);
   const [dbMode, setDbMode] = useState('demo');
-  const [activeModel, setActiveModel] = useState('qwen2.5-coder:7b');
-  const [availableModels, setAvailableModels] = useState(['qwen2.5-coder:7b', 'qwen3:4b', 'qwen:7b', 'llama3:latest', 'mistral:7b']);
+  const [activeModel, setActiveModel] = useState('pxlksr/defog_sqlcoder-7b-2:Q4_K_S');
+  const [availableModels, setAvailableModels] = useState(['pxlksr/defog_sqlcoder-7b-2:Q4_K_S', 'qwen2.5-coder:7b', 'llama3:latest', 'mistral:7b']);
   
   const [queryResult, setQueryResult] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -47,6 +47,9 @@ export default function App() {
       if (modelsData.models?.length) {
         setAvailableModels(modelsData.models);
       }
+      if (modelsData.current) {
+        setActiveModel(modelsData.current);
+      }
 
       // 3. Schema
       const schemaRes = await fetch('/api/schema');
@@ -56,6 +59,7 @@ export default function App() {
       }
     } catch (err) {
       console.error('Error fetching initial studio state:', err);
+      setTimeout(fetchHealthAndSchema, 3000);
     }
   };
 
