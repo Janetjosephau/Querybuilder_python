@@ -136,6 +136,26 @@ def _parse_explicit_dates(text: str) -> List[str]:
     return [iso for _, iso in found]
 
 
+def _build_explicit_date_filter(text: str, col: str) -> Optional[tuple]:
+    """Builds a SQL date predicate + description from any explicit date(s) in prompt text."""
+    dates = _parse_explicit_dates(text)
+    if not dates:
+        return None
+    if len(dates) >= 2:
+        d1, d2 = dates[0], dates[1]
+        return (f"CAST({col} AS DATE) BETWEEN DATE '{d1}' AND DATE '{d2}'", f"between {d1} and {d2}")
+    d1 = dates[0]
+    if any(k in text for k in ('on or after', 'from', 'since')):
+        return (f"CAST({col} AS DATE) >= DATE '{d1}'", f"on or after {d1}")
+    if 'after' in text:
+        return (f"CAST({col} AS DATE) > DATE '{d1}'", f"after {d1}")
+    if any(k in text for k in ('on or before', 'through', 'until')):
+        return (f"CAST({col} AS DATE) <= DATE '{d1}'", f"on or before {d1}")
+    if any(k in text for k in ('before', 'prior to')):
+        return (f"CAST({col} AS DATE) < DATE '{d1}'", f"before {d1}")
+    return (f"CAST({col} AS DATE) = DATE '{d1}'", f"on {d1}")
+
+
 def get_deterministic_guidewire_query(prompt: str, schema: Optional[Dict[str, Any]] = None, suite: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """Rule-based query generation for standard Guidewire insurance workflows."""
     p = normalize_prompt_typos((prompt or "").lower())
@@ -737,6 +757,14 @@ LIMIT {limit};""",
         (has_delinq_kw and any(k in p for k in ('start', 'grace', 'tomorrow', 'noc')))
     )
     if is_noc:
+        noc_dates = _parse_explicit_dates(p)
+        if noc_dates:
+            d1 = noc_dates[0]
+            noc_date_cond = f"CAST(bi.paymentduedate AS DATE) = DATE '{d1}' - INTERVAL '3' DAY"
+            noc_desc = f"on {d1} (unpaid invoice due date 3 days prior to {d1})"
+        else:
+            noc_date_cond = "CAST(bi.paymentduedate AS DATE) = CURRENT_DATE - INTERVAL '3' DAY"
+            noc_desc = "tomorrow (unpaid invoice due date was 3 days ago)"
         return {
             "sql": f"""SELECT DISTINCT
   pp.policynumber,
@@ -749,11 +777,11 @@ FROM bc_invoice bi
 JOIN bc_account ba ON ba.id = bi.accountid
 JOIN bc_policy bp ON bp.accountid = ba.id
 JOIN bc_policyperiod pp ON pp.policyid = bp.id
-WHERE bi.paymentduedate = CURRENT_DATE - INTERVAL '3' DAY
+WHERE {noc_date_cond}
   AND bi.amountdue > 0
 ORDER BY bi.amountdue DESC
 LIMIT {limit};""",
-            "explanation": "Retrieves policies and accounts where delinquency is starting / grace period is ending tomorrow (unpaid invoice due date was 3 days ago with amountdue > 0), joined across bc_invoice, bc_account, bc_policy, and bc_policyperiod.",
+            "explanation": f"Retrieves policies and accounts where delinquency is starting / grace period is ending {noc_desc} with amountdue > 0, joined across bc_invoice, bc_account, bc_policy, and bc_policyperiod.",
             "confidence": "high",
             "insufficientInfo": None,
             "suggestedChartType": "table"
@@ -1220,7 +1248,7 @@ LIMIT {limit};""",
             'status' not in p
         )
     )
-    is_general_billed = has_billed_date_context and not any(k in p for k in ('autopay', 'auto pay', 'draft', 'aci', 'stream', 'instrument'))
+    is_general_billed = has_billed_date_context and not any(k in p for k in ('autopay', 'auto pay', 'draft', 'aci', 'stream', 'instrument', 'planned', 'both', 'carried forward', 'written off'))
     if is_general_billed:
         past_days_match = re.search(r'(?:past|last)\s*(\d+)\s*days?', p)
         parsed_dates = _parse_explicit_dates(p)
@@ -1426,6 +1454,9 @@ LIMIT {limit};""",
 
     # 4. Lockbox Line Items / Remittance
     if any(k in p for k in ('lockbox', 'remittance', 'batch payment', 'guest pay', 'funding')):
+        lb_df = _build_explicit_date_filter(p, "l.createtime")
+        lb_where = f"\nWHERE {lb_df[0]}" if lb_df else ""
+        lb_desc = f" ({lb_df[1]})" if lb_df else ""
         return {
             "sql": f"""SELECT 
   l.controlcode,
@@ -1441,10 +1472,10 @@ LIMIT {limit};""",
 FROM bcx_lockboxlineitem_ext l
 LEFT JOIN bctl_lockboxlineitemstatus_ext ls ON ls.id = l.status
 LEFT JOIN bctl_paymentmethod pm ON pm.id = l.paymentmethod
-LEFT JOIN bctl_paymentsourcesystem pss ON pss.id = l.sourcesystem
+LEFT JOIN bctl_paymentsourcesystem pss ON pss.id = l.sourcesystem{lb_where}
 ORDER BY l.createtime DESC
 LIMIT {limit};""",
-            "explanation": "Retrieves recent lockbox batch remittance line items from bcx_lockboxlineitem_ext joined with bctl_lockboxlineitemstatus_ext, bctl_paymentmethod, and bctl_paymentsourcesystem.",
+            "explanation": f"Retrieves lockbox batch remittance line items{lb_desc} from bcx_lockboxlineitem_ext joined with bctl_lockboxlineitemstatus_ext, bctl_paymentmethod, and bctl_paymentsourcesystem.",
             "confidence": "high",
             "insufficientInfo": None,
             "suggestedChartType": "table"
@@ -1452,16 +1483,23 @@ LIMIT {limit};""",
 
     # 4.1 Disbursements & Policies with Disbursements
     if 'disburse' in p or 'disbursement' in p:
+        disb_conds = []
         is_sent_or_awaiting = any(k in p for k in ('sent', 'awaiting', 'pending', 'awaiting approval'))
         if is_sent_or_awaiting:
-            status_filter = "WHERE (LOWER(ds.name) IN ('sent', 'awaiting approval') OR d.status IN (2, 5))"
+            disb_conds.append("(LOWER(ds.name) IN ('sent', 'awaiting approval') OR d.status IN (2, 5))")
             status_desc = "with status 'Sent' or 'Awaiting Approval'"
         elif 'approved' in p:
-            status_filter = "WHERE (LOWER(ds.name) = 'approved' OR d.status = 1)"
+            disb_conds.append("(LOWER(ds.name) = 'approved' OR d.status = 1)")
             status_desc = "with status 'Approved'"
         else:
-            status_filter = ""
             status_desc = "with associated policy, account, and status details"
+
+        disb_date_col = "d.createtime" if 'created' in p else "d.duedate"
+        disb_df = _build_explicit_date_filter(p, disb_date_col)
+        if disb_df:
+            disb_conds.append(disb_df[0])
+            status_desc += f" {disb_df[1]}"
+        status_filter = ("WHERE " + "\n  AND ".join(disb_conds)) if disb_conds else ""
 
         return {
             "sql": f"""SELECT DISTINCT 
@@ -1861,6 +1899,11 @@ LIMIT {limit};""",
         elif 'fee' in p:
             where_conds.append("(LOWER(cc.typecode) = 'fee' OR LOWER(cp.chargename) LIKE '%fee%')")
             charge_desc = "fee charges"
+
+        ch_df = _build_explicit_date_filter(p, "c.chargedate")
+        if ch_df:
+            where_conds.append(ch_df[0])
+            charge_desc += f" {ch_df[1]}"
 
         wants_twia_ch = any(k in p for k in ('twia', 'windstorm'))
         wants_tfpa_ch = any(k in p for k in ('tfpa', 'fair plan'))
@@ -2298,6 +2341,9 @@ LIMIT {limit};""",
 
     # 6.6 Prior Debt Policies ("show me the policy with prior debt", "prior debt")
     if 'prior debt' in p or 'priordebt' in p:
+        pd_df = _build_explicit_date_filter(p, "pd.debtdate")
+        pd_where = f"\nWHERE {pd_df[0]}" if pd_df else ""
+        pd_desc = f" ({pd_df[1]})" if pd_df else ""
         return {
             "sql": f"""SELECT
   pd.policynumber,
@@ -2310,10 +2356,10 @@ LIMIT {limit};""",
   pd.insuredmailingstate AS state
 FROM bcx_priordebtreference_ext pd
 LEFT JOIN bctl_priordebtsource_ext pds ON pd.source = pds.id
-LEFT JOIN bctl_uwcompany uw ON pd.uwcompany = uw.id
+LEFT JOIN bctl_uwcompany uw ON pd.uwcompany = uw.id{pd_where}
 ORDER BY pd.balancedue DESC
 LIMIT {limit};""",
-            "explanation": "Retrieves policies with prior debt from bcx_priordebtreference_ext joined with bctl_priordebtsource_ext and bctl_uwcompany.",
+            "explanation": f"Retrieves policies with prior debt{pd_desc} from bcx_priordebtreference_ext joined with bctl_priordebtsource_ext and bctl_uwcompany.",
             "confidence": "high",
             "insufficientInfo": None,
             "suggestedChartType": "table"
@@ -2404,6 +2450,9 @@ LIMIT {limit};""",
 
     # 6.7.2 Partially Allocated Payments
     if any(k in p for k in ('partially allocated', 'partial allocation', 'amount vs amount distributed')):
+        pa_df = _build_explicit_date_filter(p, "bd.distributeddate")
+        pa_extra = f"\n  AND {pa_df[0]}" if pa_df else ""
+        pa_desc = f" ({pa_df[1]})" if pa_df else ""
         return {
             "sql": f"""SELECT DISTINCT
   bmr.id,
@@ -2420,10 +2469,10 @@ JOIN bc_account a ON bmr.accountid = a.id
 JOIN bc_basedist bd ON bmr.basedistid = bd.id
 LEFT JOIN bc_paymentinstrument pi ON bmr.paymentinstrumentid = pi.id
 LEFT JOIN bctl_paymentmethod pm ON pi.paymentmethod = pm.id
-WHERE CAST(bmr.amount AS NUMERIC) > CAST(bd.netdistributedtoinvoiceitems AS NUMERIC)
+WHERE CAST(bmr.amount AS NUMERIC) > CAST(bd.netdistributedtoinvoiceitems AS NUMERIC){pa_extra}
 ORDER BY (CAST(bmr.amount AS NUMERIC) - CAST(bd.netdistributedtoinvoiceitems AS NUMERIC)) DESC
 LIMIT {limit};""",
-            "explanation": "Retrieves payments that are partially allocated (comparing payment amount against net distributed to invoice items) from bc_basemoneyreceived joined with bc_basedist.",
+            "explanation": f"Retrieves payments that are partially allocated{pa_desc} (comparing payment amount against net distributed to invoice items) from bc_basemoneyreceived joined with bc_basedist.",
             "confidence": "high",
             "insufficientInfo": None,
             "suggestedChartType": "table"
@@ -2515,8 +2564,12 @@ LIMIT {limit};""",
             pm_conds.append("pm.name = 'Check'")
             desc_parts.append("paid with Check")
 
+        pm_df = _build_explicit_date_filter(p, "bmr.receiveddate")
         within_days_m = re.search(r'(?:within|in|made\s+within)\s*(?:the\s*)?(?:last|past)?\s*(\d+)\s*days?', p_norm_nums)
-        if within_days_m:
+        if pm_df:
+            pm_conds.append(pm_df[0])
+            desc_parts.append(f"payment made {pm_df[1]}")
+        elif within_days_m:
             n_d = within_days_m.group(1)
             pm_conds.append(f"bmr.receiveddate >= CURRENT_DATE - INTERVAL '{n_d}' DAY")
             desc_parts.append(f"payment made within last {n_d} days")
@@ -2619,8 +2672,12 @@ LIMIT {limit};""",
         desc_parts = []
         order_clause = "bmr.receiveddate DESC"
 
+        pay_df = _build_explicit_date_filter(p, "bmr.receiveddate")
         in_days_m = re.search(r'(?:in|within|past|last)\s*(?:the\s*)?(?:last|past)?\s*(\d+)\s*days?', p_norm_nums)
-        if in_days_m:
+        if pay_df:
+            pay_conds.append(pay_df[0])
+            desc_parts.append(f"received {pay_df[1]}")
+        elif in_days_m:
             n_d = in_days_m.group(1)
             pay_conds.append(f"bmr.receiveddate >= CURRENT_DATE - INTERVAL '{n_d}' DAY")
             desc_parts.append(f"received in the last {n_d} days")
@@ -3085,6 +3142,9 @@ LIMIT {limit};""",
                 "i.retired = 0",
                 f"LOWER(ist.typecode) IN ({', '.join(repr(c) for c in combo_codes)})"
             ]
+            combo_df = _build_explicit_date_filter(p_work, "i.eventdate" if ('bill' in p_work and 'due' not in p_work) else "i.paymentduedate")
+            if combo_df:
+                combo_where.append(combo_df[0])
             company_label = ""
             if ('tfpa' in p_work or 'fair plan' in p_work) and not ('twia' in p_work or 'windstorm' in p_work):
                 combo_select.append("uw.name AS uw_company")
