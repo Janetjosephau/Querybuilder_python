@@ -749,12 +749,12 @@ LIMIT {limit};""",
             "suggestedChartType": "table"
         }
 
-    # 2. Delinquency Started / Grace Period Ends / Notice of Cancellation (NOC)
+    # 2. Grace Period Ends / Notice of Cancellation (NOC) — only for grace period / NOC / future delinquency starting tomorrow
     has_delinq_kw = any(d in p for d in ('delinquen', 'deliquen'))
     is_noc = (
         'grace period' in p or 'noc' in p or
         ('cancellation' in p and any(k in p for k in ('notice', 'document', 'send'))) or
-        (has_delinq_kw and any(k in p for k in ('start', 'grace', 'tomorrow', 'noc')))
+        (has_delinq_kw and any(k in p for k in ('grace', 'tomorrow', 'noc')))
     )
     if is_noc:
         noc_dates = _parse_explicit_dates(p)
@@ -787,12 +787,17 @@ LIMIT {limit};""",
             "suggestedChartType": "table"
         }
 
-    # 2.1 Delinquent Policies / Entered Delinquency (via bc_delinquencyprocess + typelist typecodes)
+    # 2.1 Delinquent Policies / Entered or Started Delinquency (via bc_delinquencyprocess + typelist typecodes)
     is_delinquent_policy = (
-        (has_delinq_kw or 'past due' in p) and
-        any(k in p for k in ('policy', 'policies', 'period', 'open')) and
-        not any(k in p for k in ('invoice', 'invoices'))
-    )
+        (
+            (has_delinq_kw or 'past due' in p)
+            and any(k in p for k in ('policy', 'policies', 'period', 'open'))
+        )
+        or (
+            has_delinq_kw
+            and not any(k in p for k in ('account', 'accounts', 'typelist', 'typecode'))
+        )
+    ) and not any(k in p for k in ('invoice', 'invoices'))
     if is_delinquent_policy:
         explicit_dates = _parse_explicit_dates(p)
         days_match = re.search(r'(\d+)\s*days?', p)
@@ -1034,7 +1039,7 @@ LIMIT {limit};""",
             has_date_filter = True
 
         # Only restrict to Open/On Hold when asking for currently delinquent (or no specific start date)
-        if not has_date_filter or any(k in p for k in ('currently', 'active', 'open', 'still')):
+        if not has_date_filter or re.search(r'\b(currently|active|open|still)\b', p):
             where_conds.append("LOWER(dps.typecode) IN ('open', 'onhold')")
 
         # Optional delinquency process event filter (e.g., completed late fee, dunning letter, notice of intent, collections, writeoff)
@@ -1104,6 +1109,7 @@ LIMIT {limit};""",
                 "dpe.exacttargetdate AS event_target_date",
                 "dpe.completiontime AS event_completion_time",
                 "dp.startdate AS delinquency_start_date",
+                "dp.inceptiondate AS delinquency_inception_date",
                 "dp.amount AS delinquent_amount",
             ])
             order_col = "dpe.completiontime DESC" if 'completed' in p or 'complete' in p else "dpe.exacttargetdate DESC"
@@ -1114,6 +1120,7 @@ LIMIT {limit};""",
                 "dpp.name AS delinquency_phase",
                 "pcs.name AS policy_cancel_status",
                 "dp.startdate AS delinquency_start_date",
+                "dp.inceptiondate AS delinquency_inception_date",
                 "dp.amount AS delinquent_amount",
                 "pp.policypereffdate",
                 "pp.policyperexpirdate",
