@@ -2776,9 +2776,18 @@ LIMIT {limit};""",
             target_status = transition_match.group(2).strip().lower()
             if curr_status != target_status:
                 date_col = "i.eventdate" if target_status == "billed" else "i.paymentduedate"
-                date_alias = "billed_date" if target_status == "billed" else "duedate"
+                date_alias = "bill_date" if target_status == "billed" else "duedate"
+                explicit_t_dates = _parse_explicit_dates(p_work)
                 in_days_m = re.search(r'(?:in|within|next)\s+(\d+)\s*days?', p_work)
-                if 'tomorrow' in p_work:
+                if len(explicit_t_dates) >= 2:
+                    d1, d2 = explicit_t_dates[0], explicit_t_dates[1]
+                    date_cond = f"CAST({date_col} AS DATE) BETWEEN DATE '{d1}' AND DATE '{d2}'"
+                    when_label = f"between {d1} and {d2}"
+                elif len(explicit_t_dates) == 1:
+                    d1 = explicit_t_dates[0]
+                    date_cond = f"CAST({date_col} AS DATE) = DATE '{d1}'"
+                    when_label = f"on {d1}"
+                elif 'tomorrow' in p_work:
                     date_cond = f"CAST({date_col} AS DATE) = CAST(CURRENT_DATE + INTERVAL '1' DAY AS DATE)"
                     when_label = "tomorrow"
                 elif 'today' in p_work:
@@ -2795,13 +2804,35 @@ LIMIT {limit};""",
                     date_cond = f"CAST({date_col} AS DATE) >= CURRENT_DATE"
                     when_label = "upcoming"
 
+                t_where = [
+                    "i.retired = 0",
+                    "pp.retired = 0",
+                    f"LOWER(ist.typecode) = '{curr_status}'",
+                    date_cond
+                ]
+                uw_col = ""
+                uw_join = ""
+                company_lbl = ""
+                wants_tfpa_t = 'tfpa' in p_work or 'fair plan' in p_work
+                wants_twia_t = 'twia' in p_work or 'windstorm' in p_work
+                if wants_tfpa_t and not wants_twia_t:
+                    uw_col = ",\n  uw.name AS uw_company"
+                    uw_join = "\nJOIN bctl_uwcompany uw ON pp.uwcompany = uw.id"
+                    t_where.append("(LOWER(uw.name) LIKE '%fair plan%' OR LOWER(uw.description) LIKE '%tfpa%' OR uw.typecode = '1001_00001')")
+                    company_lbl = "TFPA "
+                elif wants_twia_t and not wants_tfpa_t:
+                    uw_col = ",\n  uw.name AS uw_company"
+                    uw_join = "\nJOIN bctl_uwcompany uw ON pp.uwcompany = uw.id"
+                    t_where.append("(LOWER(uw.name) LIKE '%windstorm%' OR LOWER(uw.description) LIKE '%twia%' OR uw.typecode = '2001_00001')")
+                    company_lbl = "TWIA "
+
+                t_where_sql = "\n  AND ".join(t_where)
                 return {
                     "sql": f"""SELECT DISTINCT
   pp.policynumber,
   i.invoicenumber,
   a.accountnumber,
-  a.accountname,
-  i.eventdate AS billed_date,
+  a.accountname{uw_col},
   i.eventdate AS bill_date,
   i.paymentduedate AS duedate,
   i.amount AS billed_amount,
@@ -2811,12 +2842,11 @@ FROM bc_invoice i
 JOIN bctl_invoicestatus ist ON ist.id = i.status
 JOIN bc_account a ON i.accountid = a.id
 JOIN bc_policy bp ON bp.accountid = a.id
-JOIN bc_policyperiod pp ON pp.policyid = bp.id
-WHERE ist.name = '{curr_status.title()}'
-  AND {date_cond}
+JOIN bc_policyperiod pp ON pp.policyid = bp.id{uw_join}
+WHERE {t_where_sql}
 ORDER BY {date_alias} ASC
 LIMIT {limit};""",
-                    "explanation": f"Retrieves policy numbers whose invoices are currently in '{curr_status.title()}' status and will transition to '{target_status.title()}' status {when_label} ({date_col}).",
+                    "explanation": f"Retrieves {company_lbl}policy numbers whose invoices are currently in '{curr_status.title()}' status and will transition to '{target_status.title()}' status {when_label} ({date_col}).",
                     "confidence": "high",
                     "insufficientInfo": None,
                     "suggestedChartType": "table"
