@@ -2984,6 +2984,97 @@ LIMIT {limit};""",
         # Slot A: Invoice Status (bctl_invoicestatus)
         matched_statuses, matched_labels = _extract_statuses(p_work)
 
+        # Multi-Status "BOTH / AND" Combo on Policy (e.g., "TFPA policy which has both billed and planned invoice")
+        is_combo_both = (
+            len(matched_statuses) >= 2
+            and any(k in p_work for k in ('policy', 'policies'))
+            and (
+                'both' in p_work
+                or 'combo' in p_work
+                or 'combination' in p_work
+                or (' and ' in p_work and ' or ' not in p_work)
+            )
+            and not any(k in p_work for k in ('paid', 'unpaid', 'payment method', 'check', 'credit card', 'ach', 'eft'))
+        )
+        if is_combo_both:
+            typecode_map = {
+                'billed': 'billed',
+                'planned': 'planned',
+                'due': 'due',
+                'carried forward': 'carriedforward',
+                'carriedforward': 'carriedforward',
+                'written off': 'writtenoff',
+                'writtenoff': 'writtenoff',
+            }
+            combo_codes = []
+            for s in matched_statuses:
+                tc = typecode_map.get(s.strip("'").lower(), s.strip("'").lower().replace(' ', ''))
+                if tc not in combo_codes:
+                    combo_codes.append(tc)
+
+            combo_select = [
+                "pp.policynumber",
+                "pp.termnumber",
+                "a.accountnumber",
+                "a.accountname",
+            ]
+            combo_group = [
+                "pp.policynumber",
+                "pp.termnumber",
+                "a.accountnumber",
+                "a.accountname",
+            ]
+            combo_joins = []
+            combo_where = [
+                "pp.retired = 0",
+                "i.retired = 0",
+                f"LOWER(ist.typecode) IN ({', '.join(repr(c) for c in combo_codes)})"
+            ]
+            company_label = ""
+            if ('tfpa' in p_work or 'fair plan' in p_work) and not ('twia' in p_work or 'windstorm' in p_work):
+                combo_select.append("uw.name AS uw_company")
+                combo_group.append("uw.name")
+                combo_joins.append("JOIN bctl_uwcompany uw ON pp.uwcompany = uw.id")
+                combo_where.append("(LOWER(uw.name) LIKE '%fair plan%' OR LOWER(uw.description) LIKE '%tfpa%' OR uw.typecode = '1001_00001')")
+                company_label = "TFPA "
+            elif ('twia' in p_work or 'windstorm' in p_work) and not ('tfpa' in p_work or 'fair plan' in p_work):
+                combo_select.append("uw.name AS uw_company")
+                combo_group.append("uw.name")
+                combo_joins.append("JOIN bctl_uwcompany uw ON pp.uwcompany = uw.id")
+                combo_where.append("(LOWER(uw.name) LIKE '%windstorm%' OR LOWER(uw.description) LIKE '%twia%' OR uw.typecode = '2001_00001')")
+                company_label = "TWIA "
+
+            having_conds = []
+            for tc in combo_codes:
+                combo_select.append(f"COUNT(DISTINCT CASE WHEN LOWER(ist.typecode) = '{tc}' THEN i.id END) AS {tc}_invoice_count")
+                having_conds.append(f"COUNT(DISTINCT CASE WHEN LOWER(ist.typecode) = '{tc}' THEN i.id END) > 0")
+            combo_select.append("SUM(i.amountdue) AS total_amount_due")
+
+            c_select_sql = ",\n  ".join(combo_select)
+            c_joins_sql = ("\n" + "\n".join(combo_joins)) if combo_joins else ""
+            c_where_sql = "\n  AND ".join(combo_where)
+            c_group_sql = ", ".join(combo_group)
+            c_having_sql = "\n   AND ".join(having_conds)
+
+            return {
+                "sql": f"""SELECT
+  {c_select_sql}
+FROM bc_policyperiod pp
+JOIN bc_policy bp ON pp.policyid = bp.id
+JOIN bc_account a ON bp.accountid = a.id{c_joins_sql}
+JOIN bc_invoice i ON i.accountid = a.id AND i.retired = 0
+JOIN bctl_invoicestatus ist ON ist.id = i.status
+WHERE {c_where_sql}
+GROUP BY {c_group_sql}
+HAVING {c_having_sql}
+ORDER BY total_amount_due DESC
+LIMIT {limit};""",
+                "explanation": f"Retrieves {company_label}policies that have BOTH {' and '.join(matched_labels)} invoices simultaneously (enforced via GROUP BY + HAVING counts > 0 for every required status).",
+                "confidence": "high",
+                "insufficientInfo": None,
+                "suggestedChartType": "table"
+            }
+
         if len(matched_statuses) == 1:
             st = matched_statuses[0].strip("'")
             where_clauses.append(f"(LOWER(ist.name) = '{st.lower()}' OR LOWER(ist.typecode) = '{st.lower()}')")
