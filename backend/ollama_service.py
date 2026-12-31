@@ -1226,52 +1226,77 @@ LIMIT {limit};""",
         parsed_dates = _parse_explicit_dates(p)
 
         date_desc = "most recent billing dates"
-        where_conds = []
+        where_conds = [
+            "bi.retired = 0",
+            "pp.retired = 0"
+        ]
+
+        is_future_billed = any(k in p for k in ('will be billed', 'going to be billed', 'to be billed', 'scheduled to be billed', 'will bill', 'tomorrow'))
+        if is_future_billed:
+            where_conds.append("LOWER(ist.typecode) = 'planned'")
 
         if len(parsed_dates) >= 2:
             d1, d2 = parsed_dates[0], parsed_dates[1]
-            where_conds.append(f"CAST(bi.eventdate AS DATE) >= DATE '{d1}' AND CAST(bi.eventdate AS DATE) <= DATE '{d2}'")
+            where_conds.append(f"CAST(bi.eventdate AS DATE) BETWEEN DATE '{d1}' AND DATE '{d2}'")
             date_desc = f"billed between {d1} and {d2}"
         elif len(parsed_dates) == 1:
             d1 = parsed_dates[0]
             where_conds.append(f"CAST(bi.eventdate AS DATE) = DATE '{d1}'")
-            date_desc = f"billed on {d1}"
+            date_desc = f"scheduled to be billed on {d1}" if is_future_billed else f"billed on {d1}"
         elif 'tomorrow' in p:
-            where_conds.append("bi.eventdate = CURRENT_DATE + INTERVAL '1' DAY")
-            date_desc = "billed tomorrow (eventdate = CURRENT_DATE + INTERVAL '1' DAY)"
+            where_conds.append("CAST(bi.eventdate AS DATE) = CURRENT_DATE + INTERVAL '1' DAY")
+            date_desc = "scheduled to be billed tomorrow (eventdate = CURRENT_DATE + INTERVAL '1' DAY)"
         elif 'yesterday' in p:
-            where_conds.append("bi.eventdate = CURRENT_DATE - INTERVAL '1' DAY")
+            where_conds.append("CAST(bi.eventdate AS DATE) = CURRENT_DATE - INTERVAL '1' DAY")
             date_desc = "billed yesterday"
         elif 'today' in p:
-            where_conds.append("bi.eventdate = CURRENT_DATE")
+            where_conds.append("CAST(bi.eventdate AS DATE) = CURRENT_DATE")
             date_desc = "billed today"
         elif past_days_match:
             days = past_days_match.group(1)
-            where_conds.append(f"bi.eventdate >= CURRENT_DATE - INTERVAL '{days}' DAY")
+            where_conds.append(f"CAST(bi.eventdate AS DATE) >= CURRENT_DATE - INTERVAL '{days}' DAY")
             date_desc = f"billed in the past {days} days"
         else:
             where_conds.append("bi.eventdate IS NOT NULL")
 
-        where_sql = f"WHERE {' AND '.join(where_conds)}"
+        uw_col = ""
+        uw_join = ""
+        company_lbl = ""
+        wants_tfpa_gb = 'tfpa' in p or 'fair plan' in p
+        wants_twia_gb = 'twia' in p or 'windstorm' in p
+        if wants_tfpa_gb and not wants_twia_gb:
+            uw_col = ",\n  uw.name AS uw_company"
+            uw_join = "\nJOIN bctl_uwcompany uw ON pp.uwcompany = uw.id"
+            where_conds.append("(LOWER(uw.name) LIKE '%fair plan%' OR LOWER(uw.description) LIKE '%tfpa%' OR uw.typecode = '1001_00001')")
+            company_lbl = "TFPA "
+        elif wants_twia_gb and not wants_tfpa_gb:
+            uw_col = ",\n  uw.name AS uw_company"
+            uw_join = "\nJOIN bctl_uwcompany uw ON pp.uwcompany = uw.id"
+            where_conds.append("(LOWER(uw.name) LIKE '%windstorm%' OR LOWER(uw.description) LIKE '%twia%' OR uw.typecode = '2001_00001')")
+            company_lbl = "TWIA "
+
+        where_sql = "WHERE " + "\n  AND ".join(where_conds)
 
         return {
             "sql": f"""SELECT DISTINCT
   pp.policynumber,
   bi.invoicenumber,
   ba.accountnumber,
-  ba.accountname,
+  ba.accountname{uw_col},
+  ist.name AS status,
   bi.amount AS billed_amount,
   bi.amountdue,
   bi.eventdate AS billed_date,
   bi.paymentduedate AS payment_due_date
 FROM bc_invoice bi
+JOIN bctl_invoicestatus ist ON ist.id = bi.status
 JOIN bc_account ba ON ba.id = bi.accountid
 JOIN bc_policy bp ON bp.accountid = ba.id
-JOIN bc_policyperiod pp ON pp.policyid = bp.id
+JOIN bc_policyperiod pp ON pp.policyid = bp.id{uw_join}
 {where_sql}
 ORDER BY bi.eventdate DESC
 LIMIT {limit};""",
-            "explanation": f"Retrieves policies and invoices ({date_desc}) from bc_invoice (eventdate) joined with bc_account, bc_policy, and bc_policyperiod.",
+            "explanation": f"Retrieves {company_lbl}policies and invoices ({date_desc}) from bc_invoice (eventdate) joined with bctl_invoicestatus, bc_account, bc_policy, and bc_policyperiod.",
             "confidence": "high",
             "insufficientInfo": None,
             "suggestedChartType": "table"
@@ -3191,9 +3216,25 @@ LIMIT {limit};""",
             or bool(re.search(r'\bpayment\s+(?:is\s+)?made\b', p_work))
         )
 
-        # Slot C: Optional Date Filter (relative days / tomorrow / today / yesterday)
+        # Slot C: Optional Date Filter (explicit dates, relative days, tomorrow, today, yesterday)
+        explicit_slot_dates = _parse_explicit_dates(p_work)
         within_last_days_m = re.search(r'(?:within|in)?\s*(?:the\s+)?(?:last|past)\s+(\d+)\s*days?', p_work)
-        if within_last_days_m:
+        is_future_due = any(k in p_work for k in ('will be due', 'going to be due', 'to be due', 'scheduled to be due'))
+        if is_future_due and not matched_statuses:
+            where_clauses.append("LOWER(ist.typecode) IN ('billed', 'planned')")
+            desc_parts.append("scheduled to become Due (currently Billed/Planned)")
+
+        if len(explicit_slot_dates) >= 2:
+            d1, d2 = explicit_slot_dates[0], explicit_slot_dates[1]
+            date_col = "i.eventdate" if ('bill' in p_work and 'due' not in p_work) else "i.paymentduedate"
+            where_clauses.append(f"CAST({date_col} AS DATE) BETWEEN DATE '{d1}' AND DATE '{d2}'")
+            desc_parts.append(f"between {d1} and {d2}")
+        elif len(explicit_slot_dates) == 1:
+            d1 = explicit_slot_dates[0]
+            date_col = "i.eventdate" if ('bill' in p_work and 'due' not in p_work) else "i.paymentduedate"
+            where_clauses.append(f"CAST({date_col} AS DATE) = DATE '{d1}'")
+            desc_parts.append(f"on {d1}")
+        elif within_last_days_m:
             n_days = within_last_days_m.group(1)
             if wants_payment_method or 'payment' in p_work:
                 where_clauses.append(f"CAST(bmr.receiveddate AS DATE) >= CAST(CURRENT_DATE - INTERVAL '{n_days}' DAY AS DATE)")
@@ -3225,12 +3266,20 @@ LIMIT {limit};""",
                 where_clauses.append(f"CAST({date_col} AS DATE) = CAST(CURRENT_DATE - INTERVAL '1' DAY AS DATE)")
                 desc_parts.append("for yesterday")
 
-        # Slot D: Optional Company Filter (TWIA / TFPA)
-        if 'tfpa' in p_work or 'fair plan' in p_work:
-            where_clauses.append("(pp.policynumber LIKE 'TF%' OR pp.policynumber LIKE 'FP%')")
+        # Slot D: Optional Company Filter (TWIA / TFPA via real bctl_uwcompany)
+        uw_select = ""
+        uw_join = ""
+        wants_tfpa_s7 = 'tfpa' in p_work or 'fair plan' in p_work
+        wants_twia_s7 = 'twia' in p_work or 'windstorm' in p_work
+        if wants_tfpa_s7 and not wants_twia_s7:
+            uw_select = ",\n  uw.name AS uw_company"
+            uw_join = "\nJOIN bctl_uwcompany uw ON pp.uwcompany = uw.id"
+            where_clauses.append("(LOWER(uw.name) LIKE '%fair plan%' OR LOWER(uw.description) LIKE '%tfpa%' OR uw.typecode = '1001_00001')")
             desc_parts.append("for TFPA")
-        elif 'twia' in p_work or 'windstorm' in p_work:
-            where_clauses.append("pp.policynumber LIKE 'TW%'")
+        elif wants_twia_s7 and not wants_tfpa_s7:
+            uw_select = ",\n  uw.name AS uw_company"
+            uw_join = "\nJOIN bctl_uwcompany uw ON pp.uwcompany = uw.id"
+            where_clauses.append("(LOWER(uw.name) LIKE '%windstorm%' OR LOWER(uw.description) LIKE '%twia%' OR uw.typecode = '2001_00001')")
             desc_parts.append("for TWIA")
 
         # Slot E: Optional Account Number Filter ("Show all invoices for a given account number", "for account BC-TWIA-800101", "for account 800102")
@@ -3370,7 +3419,9 @@ LIMIT {limit};""",
         elif wants_payment_method:
             desc_parts.append("with payment method and check/reference number details")
 
-        where_str = "\n  AND ".join(where_clauses) if where_clauses else "i.amountdue >= 0"
+        base_retired = ["i.retired = 0", "pp.retired = 0"]
+        all_where = base_retired + where_clauses if where_clauses else base_retired + ["i.amountdue >= 0"]
+        where_str = "\n  AND ".join(all_where)
         desc_str = " ".join(desc_parts) if desc_parts else "matching criteria"
         order_col = "a.accountnumber ASC, i.paymentduedate DESC" if ('account' in p_work and len(where_clauses) == 1 and 'a.accountnumber' in where_clauses[0]) else ("bmr.amount DESC" if wants_payment_method else "past_due_balance DESC")
 
@@ -3379,7 +3430,7 @@ LIMIT {limit};""",
   pp.policynumber,
   i.invoicenumber,
   a.accountnumber,
-  a.accountname{plan_select}{pm_select},
+  a.accountname{uw_select}{plan_select}{pm_select},
   i.eventdate AS bill_date,
   i.paymentduedate AS duedate,
   i.amount AS billed_amount,
@@ -3389,7 +3440,7 @@ FROM bc_invoice i
 JOIN bctl_invoicestatus ist ON ist.id = i.status
 JOIN bc_account a ON i.accountid = a.id
 JOIN bc_policy bp ON bp.accountid = a.id
-JOIN bc_policyperiod pp ON pp.policyid = bp.id{plan_join}{pm_join}
+JOIN bc_policyperiod pp ON pp.policyid = bp.id{uw_join}{plan_join}{pm_join}
 WHERE {where_str}
 ORDER BY {order_col}
 LIMIT {limit};""",
