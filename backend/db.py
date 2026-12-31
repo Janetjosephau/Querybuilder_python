@@ -346,6 +346,7 @@ def init_twia_billing_database() -> None:
     for inv in invoices:
         if not inv.get('invoicestreamid'):
             inv['invoicestreamid'] = inv.get('accountid', 1)
+        inv.setdefault('retired', 0)
 
     # Populate bc_plan linked to authentic bctl_plan (id=6 'PaymentPlan') and bctl_periodicity (9='Every Year', 8='Every Six Months', 6='Quarterly', 1='Monthly')
     all_data['bc_plan'] = [

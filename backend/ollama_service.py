@@ -669,41 +669,61 @@ LIMIT 50;""",
         ('draft' in p and any(k in p for k in ('policy', 'policies', 'payment plan')))
     )
     if is_autopay:
-        is_no_autopay = any(k in p for k in ('not on autopay', 'no autopay', 'without autopay', 'disabled'))
-        autopay_cond = "inv.overridingpaymentinstrumentid IS NULL" if is_no_autopay else "inv.overridingpaymentinstrumentid IS NOT NULL"
+        is_no_autopay = any(k in p for k in ('not on autopay', 'no autopay', 'without autopay', 'disabled', 'not autopay'))
         status_desc = "disabled (not enrolled)" if is_no_autopay else "enabled for autopay/auto-draft"
 
         wants_tfpa = 'tfpa' in p or 'fair plan' in p
         wants_twia = 'twia' in p or 'windstorm' in p
-        company_filter = ""
+        where_conds = [
+            "pp.retired = 0",
+            "CAST(pp.policyperexpirdate AS DATE) > CURRENT_DATE"
+        ]
+        uw_join = "LEFT JOIN bctl_uwcompany uw ON pp.uwcompany = uw.id"
         company_label = "TWIA & TFPA"
         if wants_tfpa and not wants_twia:
-            company_filter = "AND (pp.policynumber LIKE 'TF%' OR pp.policynumber LIKE 'FP%' OR LOWER(uw.typecode) = 'tfpa')"
+            uw_join = "JOIN bctl_uwcompany uw ON pp.uwcompany = uw.id"
+            where_conds.append("(LOWER(uw.name) LIKE '%fair plan%' OR LOWER(uw.description) LIKE '%tfpa%' OR uw.typecode = '1001_00001')")
             company_label = "TFPA"
         elif wants_twia and not wants_tfpa:
-            company_filter = "AND (pp.policynumber LIKE 'TW%' OR LOWER(uw.typecode) = 'twia')"
+            uw_join = "JOIN bctl_uwcompany uw ON pp.uwcompany = uw.id"
+            where_conds.append("(LOWER(uw.name) LIKE '%windstorm%' OR LOWER(uw.description) LIKE '%twia%' OR uw.typecode = '2001_00001')")
             company_label = "TWIA"
 
+        if is_no_autopay:
+            pi_joins = """LEFT JOIN bc_paymentinstrument pi ON pi.id = inv.overridingpaymentinstrumentid AND pi.retired = 0
+LEFT JOIN bctl_paymentmethod pm ON pm.id = pi.paymentmethod"""
+            where_conds.append("(inv.overridingpaymentinstrumentid IS NULL OR LOWER(pm.typecode) = 'responsive' OR pi.active_ext = false)")
+        else:
+            pi_joins = """JOIN bc_paymentinstrument pi ON pi.id = inv.overridingpaymentinstrumentid AND pi.retired = 0
+JOIN bctl_paymentmethod pm ON pm.id = pi.paymentmethod"""
+            where_conds.extend([
+                "LOWER(pm.typecode) != 'responsive'",
+                "(pi.active_ext IS NULL OR pi.active_ext = true)",
+                "(pi.onetimeuse_ext IS NULL OR pi.onetimeuse_ext = false)",
+            ])
+
+        where_sql = "\n  AND ".join(where_conds)
         return {
             "sql": f"""SELECT DISTINCT 
   pp.policynumber,
   ba.accountnumber,
+  uw.name AS uw_company,
+  COALESCE(pm.name, 'None / Manual') AS payment_method,
   pp.policypereffdate AS effective_date,
   pp.policyperexpirdate AS expiration_date,
-  pln.name AS payment_plan,
-  invoice.invoicenumber
+  pln.name AS payment_plan
 FROM bc_invoicestream inv
 JOIN bc_policy bp ON inv.policyid = bp.id
 JOIN bc_policyperiod pp ON bp.id = pp.policyid
 JOIN bc_account ba ON bp.accountid = ba.id
-LEFT JOIN bc_invoice invoice ON ba.id = invoice.accountid
+{pi_joins}
+{uw_join}
 LEFT JOIN bc_plan pln ON pp.paymentplanid = pln.id
-WHERE {autopay_cond}
-  {company_filter}
-  AND pp.policyperexpirdate > CURRENT_DATE
+WHERE inv.retired = 0
+  AND {where_sql}
 ORDER BY pp.policyperexpirdate DESC
 LIMIT {limit};""",
-            "explanation": f"Retrieves active {company_label} policies with autopay {status_desc} (inv.overridingpaymentinstrumentid {autopay_cond}) joined with bc_policy, bc_policyperiod, bc_account, bc_invoice, and bc_plan.",
+            "explanation": f"Retrieves active {company_label} policies with autopay {status_desc} joined with bc_invoicestream, bc_paymentinstrument, bctl_paymentmethod, bctl_uwcompany, bc_policy, bc_policyperiod, bc_account, and bc_plan.",
             "confidence": "high",
             "insufficientInfo": None,
             "suggestedChartType": "table"
@@ -1257,49 +1277,123 @@ LIMIT {limit};""",
             "suggestedChartType": "table"
         }
 
-    # 3.1 Invoices Billed with Autopay / Payment Instrument
-    is_invoice_autopay_billed = ('invoice' in p or 'invoices' in p) and any(k in p for k in ('autopay', 'auto pay', 'draft', 'aci', 'instrument')) and any(k in p for k in ('billed', 'bill date', 'billing date', 'eventdate'))
+    # 3.1 Policies / Invoices with AutoPay & Invoice Status / Bill Date
+    is_invoice_autopay_billed = (
+        ('invoice' in p or 'invoices' in p)
+        and any(k in p for k in ('autopay', 'auto pay', 'auto-pay', 'autodraft', 'auto draft', 'aci', 'instrument'))
+        and any(k in p for k in ('billed', 'due', 'planned', 'carried forward', 'written off', 'bill date', 'billing date', 'eventdate', 'status'))
+    )
     if is_invoice_autopay_billed:
-        date_matches = list(re.finditer(r"['\"]?(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})['\"]?", p))
-        date_filter = "inv.eventdate = CURRENT_DATE + INTERVAL '1' DAY" if 'tomorrow' in p else "inv.eventdate IS NOT NULL"
-        date_desc = "billed tomorrow" if 'tomorrow' in p else "most recent"
+        explicit_inv_dates = _parse_explicit_dates(p)
+        where_conds = [
+            "inv.retired = 0",
+            "pp.retired = 0"
+        ]
+        desc_parts = []
 
-        if len(date_matches) >= 2:
-            d1 = date_matches[0].group(1).replace('/', '-')
-            d2 = date_matches[1].group(1).replace('/', '-')
-            date_filter = f"inv.eventdate >= DATE '{d1}' AND inv.eventdate < DATE '{d2}'"
-            date_desc = f"billed between {d1} and {d2}"
+        # Invoice status filter (via bctl_invoicestatus typecodes)
+        status_codes = []
+        if 'billed' in p and not any(k in p for k in ('billed tomorrow', 'billed today', 'billed yesterday', 'billed between', 'billed on')):
+            status_codes.append('billed')
+        elif 'billed status' in p or 'status billed' in p or 'in billed' in p:
+            status_codes.append('billed')
+        if any(k in p for k in ('due status', 'status due', 'in due', 'due invoice', 'due invoices')):
+            status_codes.append('due')
+        if 'planned' in p:
+            status_codes.append('planned')
+        if 'carried forward' in p or 'carriedforward' in p:
+            status_codes.append('carriedforward')
+        if 'written off' in p or 'writtenoff' in p:
+            status_codes.append('writtenoff')
 
+        if len(status_codes) == 1:
+            where_conds.append(f"LOWER(ist.typecode) = '{status_codes[0]}'")
+            desc_parts.append(f"in '{status_codes[0]}' status")
+        elif len(status_codes) > 1:
+            codes_sql = ", ".join(f"'{c}'" for c in status_codes)
+            where_conds.append(f"LOWER(ist.typecode) IN ({codes_sql})")
+            desc_parts.append(f"in {', '.join(status_codes)} status")
+
+        # Date filter
+        if len(explicit_inv_dates) >= 2:
+            d1, d2 = explicit_inv_dates[0], explicit_inv_dates[1]
+            where_conds.append(f"inv.eventdate >= TIMESTAMP '{d1} 00:00:00'")
+            where_conds.append(f"inv.eventdate < DATE '{d2}' + INTERVAL '1' DAY")
+            desc_parts.append(f"billed between {d1} and {d2}")
+        elif len(explicit_inv_dates) == 1:
+            d1 = explicit_inv_dates[0]
+            where_conds.append(f"inv.eventdate >= TIMESTAMP '{d1} 00:00:00'")
+            where_conds.append(f"inv.eventdate < DATE '{d1}' + INTERVAL '1' DAY")
+            desc_parts.append(f"billed on {d1}")
+        elif 'tomorrow' in p:
+            where_conds.append("CAST(inv.eventdate AS DATE) = CURRENT_DATE + INTERVAL '1' DAY")
+            desc_parts.append("billed tomorrow")
+        elif 'yesterday' in p:
+            where_conds.append("CAST(inv.eventdate AS DATE) = CURRENT_DATE - INTERVAL '1' DAY")
+            desc_parts.append("billed yesterday")
+        elif 'today' in p:
+            where_conds.append("CAST(inv.eventdate AS DATE) = CURRENT_DATE")
+            desc_parts.append("billed today")
+
+        # AutoPay filter (exclude Responsive, inactive, and one-time-use instruments)
+        wants_no_ap = any(k in p for k in ('no autopay', 'without autopay', 'not on autopay', 'not autopay', 'autopay disabled', 'no auto pay', 'without auto pay', 'disabled'))
+        if wants_no_ap:
+            stream_joins = """LEFT JOIN bc_invoicestream AS stream ON stream.id = inv.invoicestreamid AND stream.retired = 0
+LEFT JOIN bc_paymentinstrument AS pi ON pi.id = stream.overridingpaymentinstrumentid AND pi.retired = 0
+LEFT JOIN bctl_paymentmethod AS pm ON pm.id = pi.paymentmethod"""
+            where_conds.append("(stream.overridingpaymentinstrumentid IS NULL OR LOWER(pm.typecode) = 'responsive' OR pi.active_ext = false)")
+            desc_parts.append("without AutoPay enabled")
+        else:
+            stream_joins = """JOIN bc_invoicestream AS stream ON stream.id = inv.invoicestreamid AND stream.retired = 0
+JOIN bc_paymentinstrument AS pi ON pi.id = stream.overridingpaymentinstrumentid AND pi.retired = 0
+JOIN bctl_paymentmethod AS pm ON pm.id = pi.paymentmethod"""
+            where_conds.extend([
+                "LOWER(pm.typecode) != 'responsive'",
+                "(pi.active_ext IS NULL OR pi.active_ext = true)",
+                "(pi.onetimeuse_ext IS NULL OR pi.onetimeuse_ext = false)",
+            ])
+            desc_parts.append("with active AutoPay enabled")
+
+        # Underwriting company filter (TWIA / TFPA via real bctl_uwcompany values)
         wants_tfpa = 'tfpa' in p or 'fair plan' in p
-        wants_twia = 'twia' in p or 'windstorm' in p or not wants_tfpa
-        company_filter = ""
-        company_label = "TWIA"
+        wants_twia = 'twia' in p or 'windstorm' in p
+        uw_join = "LEFT JOIN bctl_uwcompany AS uw ON pp.uwcompany = uw.id"
+        company_label = "TWIA & TFPA"
         if wants_tfpa and not wants_twia:
-            company_filter = "AND (pp.policynumber LIKE 'TF%' OR pp.policynumber LIKE 'FP%' OR LOWER(uw.typecode) = 'tfpa')"
+            uw_join = "JOIN bctl_uwcompany AS uw ON pp.uwcompany = uw.id"
+            where_conds.append("(LOWER(uw.name) LIKE '%fair plan%' OR LOWER(uw.description) LIKE '%tfpa%' OR uw.typecode = '1001_00001')")
             company_label = "TFPA"
-        elif wants_twia:
-            company_filter = "AND (pp.policynumber LIKE 'TW%' OR LOWER(uw.typecode) = 'twia')"
+        elif wants_twia and not wants_tfpa:
+            uw_join = "JOIN bctl_uwcompany AS uw ON pp.uwcompany = uw.id"
+            where_conds.append("(LOWER(uw.name) LIKE '%windstorm%' OR LOWER(uw.description) LIKE '%twia%' OR uw.typecode = '2001_00001')")
             company_label = "TWIA"
 
+        where_sql = "\n  AND ".join(where_conds)
         return {
-            "sql": f"""SELECT 
-  inv.eventdate,
-  COALESCE(pm.name, CAST(pi.paymentmethod AS VARCHAR), 'ACH/EFT') AS payment_method,
+            "sql": f"""SELECT DISTINCT
+  pp.policynumber,
+  pp.termnumber,
+  a.accountnumber,
+  a.accountname,
+  uw.name AS uw_company,
   inv.invoicenumber,
+  ist.name AS invoice_status,
+  inv.eventdate AS bill_date,
+  inv.paymentduedate AS due_date,
   inv.amountdue,
-  pp.policynumber
+  COALESCE(pm.name, 'None / Manual') AS payment_method,
+  pi.description AS autopay_instrument
 FROM bc_invoice AS inv
-JOIN bc_invoicestream AS stream ON stream.id = inv.invoicestreamid
-JOIN bc_paymentinstrument AS pi ON pi.id = stream.overridingpaymentinstrumentid
-LEFT JOIN bctl_paymentmethod AS pm ON pm.id = pi.paymentmethod
+JOIN bctl_invoicestatus AS ist ON ist.id = inv.status
+{stream_joins}
 JOIN bc_policy AS pol ON stream.policyid = pol.id
 JOIN bc_policyperiod AS pp ON pp.policyid = pol.id
-LEFT JOIN bctl_uwcompany AS uw ON pp.uwcompany = uw.id
-WHERE {date_filter}
-  {company_filter}
+LEFT JOIN bc_account AS a ON pol.accountid = a.id
+{uw_join}
+WHERE {where_sql}
 ORDER BY inv.eventdate DESC
 LIMIT {limit};""",
-            "explanation": f"Retrieves invoices {date_desc} for {company_label} policies on autopay via payment instruments joined with bctl_paymentmethod.",
+            "explanation": f"Retrieves {company_label} policies with invoices ({', '.join(desc_parts)}) joined across bc_invoice, bctl_invoicestatus, bc_invoicestream, bc_paymentinstrument, bctl_paymentmethod, bc_policy, bc_policyperiod, and bctl_uwcompany.",
             "confidence": "high",
             "insufficientInfo": None,
             "suggestedChartType": "table"
@@ -1891,14 +1985,14 @@ LIMIT {limit};""",
 
         if prs_status:
             status_map = {
-                'Created': "(LOWER(prs.name) = 'created' OR LOWER(prs.typecode) = 'created' OR pr.status = 3)",
-                'Requested': "(LOWER(prs.name) = 'requested' OR LOWER(prs.typecode) = 'requested' OR pr.status = 6)",
-                'Drafted': "(LOWER(prs.name) = 'drafted' OR LOWER(prs.typecode) = 'drafted' OR pr.status = 4)",
-                'Fixed': "(LOWER(prs.name) = 'fixed' OR LOWER(prs.typecode) = 'fixed' OR pr.status = 5)",
-                'Closed': "(LOWER(prs.name) = 'closed' OR LOWER(prs.typecode) = 'closed' OR pr.status = 2)",
-                'Canceled': "(LOWER(prs.name) IN ('canceled', 'cancelled') OR LOWER(prs.typecode) IN ('canceled', 'cancelled') OR pr.status = 1)"
+                'Created': "(LOWER(prs.name) = 'created' OR LOWER(prs.typecode) = 'created')",
+                'Requested': "(LOWER(prs.name) = 'requested' OR LOWER(prs.typecode) = 'requested')",
+                'Drafted': "(LOWER(prs.name) = 'drafted' OR LOWER(prs.typecode) = 'drafted')",
+                'Fixed': "(LOWER(prs.name) = 'fixed' OR LOWER(prs.typecode) = 'fixed')",
+                'Closed': "(LOWER(prs.name) = 'closed' OR LOWER(prs.typecode) = 'closed')",
+                'Canceled': "(LOWER(prs.name) IN ('canceled', 'cancelled') OR LOWER(prs.typecode) IN ('canceled', 'cancelled'))"
             }
-            where_conds.append(status_map.get(prs_status, f"prs.name = '{prs_status}'"))
+            where_conds.append(status_map.get(prs_status, f"LOWER(prs.name) = '{prs_status.lower()}'"))
             desc_parts.append(f"with status '{prs_status}'")
 
         # 2. Payment Plan Filter
@@ -1982,11 +2076,11 @@ LIMIT {limit};""",
             where_conds.append(f"{target_date_col} < DATE '{iso_d}' + INTERVAL '1' DAY")
             desc_parts.append(f"with {target_date_label} on {iso_d}")
         elif 'created today' in p or ('today' in p and 'created' in p):
-            where_conds.append("(LOWER(prs.name) = 'created' OR LOWER(prs.typecode) = 'created' OR pr.status = 3)")
+            where_conds.append("(LOWER(prs.name) = 'created' OR LOWER(prs.typecode) = 'created')")
             where_conds.append("(CAST(i.eventdate AS DATE) = CURRENT_DATE OR CAST(pr.createtime AS DATE) = CURRENT_DATE OR CAST(pr.requestdate AS DATE) = CURRENT_DATE OR CAST(pr.statusdate AS DATE) = CURRENT_DATE)")
             desc_parts.append("in Created status for invoices billed today")
         elif 'created yesterday' in p or ('yesterday' in p and 'created' in p):
-            where_conds.append("(LOWER(prs.name) = 'created' OR LOWER(prs.typecode) = 'created' OR pr.status = 3)")
+            where_conds.append("(LOWER(prs.name) = 'created' OR LOWER(prs.typecode) = 'created')")
             where_conds.append("(CAST(i.eventdate AS DATE) = CURRENT_DATE - INTERVAL '1' DAY OR CAST(pr.createtime AS DATE) = CURRENT_DATE - INTERVAL '1' DAY OR CAST(pr.requestdate AS DATE) = CURRENT_DATE - INTERVAL '1' DAY)")
             desc_parts.append("created yesterday")
         elif within_days_m:
@@ -2021,10 +2115,20 @@ LIMIT {limit};""",
             order_by = "pr.requestdate DESC"
 
         # AutoPay / Invoice Stream filter (Responsive = Not Enrolled; Non-Responsive = Enrolled)
-        wants_autopay = any(k in p for k in ('autopay', 'auto pay', 'auto-pay', 'invoice stream', 'invoicestream', 'overriding'))
+        wants_autopay = any(k in p for k in ('autopay', 'auto pay', 'auto-pay', 'autodraft', 'auto draft', 'invoice stream', 'invoicestream', 'overriding'))
+        wants_no_ap_pr = any(k in p for k in ('no autopay', 'without autopay', 'not on autopay', 'not autopay', 'autopay disabled', 'disabled'))
         if wants_autopay:
-            where_conds.append("(invs.overridingpaymentinstrumentid IS NOT NULL AND (LOWER(pm.name) != 'responsive' OR pm.name IS NULL))")
-            desc_parts.append("with AutoPay enabled (non-responsive payment method)")
+            if wants_no_ap_pr:
+                where_conds.append("(invs.overridingpaymentinstrumentid IS NULL OR LOWER(pm.typecode) = 'responsive' OR pi.active_ext = false)")
+                desc_parts.append("without AutoPay enabled")
+            else:
+                where_conds.extend([
+                    "invs.overridingpaymentinstrumentid IS NOT NULL",
+                    "LOWER(pm.typecode) != 'responsive'",
+                    "(pi.active_ext IS NULL OR pi.active_ext = true)",
+                    "(pi.onetimeuse_ext IS NULL OR pi.onetimeuse_ext = false)",
+                ])
+                desc_parts.append("with active AutoPay enabled")
 
         # Joins and columns: modular - only add policy/stream/method if asked
         wants_policy = any(k in p for k in ('policy', 'policies', 'policynumber')) or has_company_pr
@@ -2049,7 +2153,7 @@ LIMIT {limit};""",
   pr.draftdate,
   pr.duedate
 FROM bc_paymentrequest pr
-LEFT JOIN bctl_paymentrequeststatus prs ON prs.id = pr.status
+JOIN bctl_paymentrequeststatus prs ON prs.id = pr.status
 LEFT JOIN bc_account ba ON ba.id = pr.accountid
 LEFT JOIN bc_invoice i ON i.id = pr.invoiceid{where_str}
 ORDER BY {order_by}
@@ -2064,13 +2168,19 @@ LIMIT {limit};""",
         plan_col = ",\n  pln.name AS payment_plan" if has_plan else ""
         uw_join = "\nJOIN bctl_uwcompany uw ON uw.id = pp.uwcompany" if has_company_pr else ""
         uw_col = ",\n  uw.name AS uw_company" if has_company_pr else ""
+        needs_pm_join = wants_autopay or wants_pm
+        pm_join = (
+            "\nLEFT JOIN bc_paymentinstrument pi ON pi.id = COALESCE(invs.overridingpaymentinstrumentid, pr.paymentinstrumentid) AND pi.retired = 0"
+            "\nLEFT JOIN bctl_paymentmethod pm ON pm.id = pi.paymentmethod"
+        ) if needs_pm_join else ""
+        pm_col = ",\n  COALESCE(pm.name, 'None / Manual') AS payment_method" if needs_pm_join else ""
 
         return {
             "sql": f"""SELECT DISTINCT
   pr.id AS payment_request_id,
   ba.accountnumber,
   ba.accountname,
-  pp.policynumber{uw_col}{plan_col},
+  pp.policynumber{uw_col}{plan_col}{pm_col},
   i.invoicenumber,
   pr.amount,
   prs.name AS status{conf_col}{err_col},
@@ -2079,12 +2189,12 @@ LIMIT {limit};""",
   pr.draftdate,
   pr.duedate
 FROM bc_paymentrequest pr
-LEFT JOIN bctl_paymentrequeststatus prs ON prs.id = pr.status
+JOIN bctl_paymentrequeststatus prs ON prs.id = pr.status
 LEFT JOIN bc_account ba ON ba.id = pr.accountid
 LEFT JOIN bc_invoice i ON i.id = pr.invoiceid
 LEFT JOIN bc_invoicestream invs ON invs.id = COALESCE(pr.invoicestreamid, i.invoicestreamid)
 JOIN bc_policy bp ON bp.id = invs.policyid
-JOIN bc_policyperiod pp ON pp.policyid = bp.id AND pp.retired = 0{uw_join}{plan_join}{where_str}
+JOIN bc_policyperiod pp ON pp.policyid = bp.id AND pp.retired = 0{uw_join}{plan_join}{pm_join}{where_str}
 ORDER BY {order_by}
 LIMIT {limit};""",
             "explanation": f"Retrieves payment requests{explanation_desc} from bc_paymentrequest joined with bctl_paymentrequeststatus, bc_account, and bc_policyperiod.",
