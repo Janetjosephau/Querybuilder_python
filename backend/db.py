@@ -97,8 +97,11 @@ def init_in_memory_db(data_map: Dict[str, List[Dict[str, Any]]], schema_tables: 
         # Quote column names to handle reserved words (e.g. "order", "group", "year")
         def _col_type(c_name: str) -> str:
             c_l = c_name.lower()
-            if 'bool' in schema_col_types.get(c_l, ''):
+            s_type = schema_col_types.get(c_l, '')
+            if 'bool' in s_type:
                 return "BOOLEAN"
+            if 'timestamp' in s_type or s_type == 'date':
+                return "TIMESTAMP"
             if any(k in c_l for k in ('amount', 'balance', 'premium', 'total')):
                 return "DOUBLE"
             return "VARCHAR"

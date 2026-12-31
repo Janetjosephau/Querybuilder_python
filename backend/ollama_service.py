@@ -1194,11 +1194,11 @@ LIMIT {limit};""",
   a.accountnumber,
   a.accountname,
   ds.name AS delinquency_status,
-  at.name AS account_type,
+  acct_type.name AS account_type,
   a.updatetime
 FROM bc_account a
 JOIN bctl_delinquencystatus ds ON ds.id = a.delinquencystatus
-LEFT JOIN bctl_accounttype at ON at.id = a.accounttype
+LEFT JOIN bctl_accounttype acct_type ON acct_type.id = a.accounttype
 WHERE a.retired = 0
   AND LOWER(ds.typecode) = 'delinquent'
 ORDER BY a.updatetime DESC
